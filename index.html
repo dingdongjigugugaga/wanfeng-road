@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1a0e2c">
+  <meta name="description" content="晚风路 WANFENG ROAD —— 浏览器里的黄昏江畔第一人称散步。">
+  <title>晚风路 · WANFENG ROAD</title>
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="晚风路 3D 场景"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="look-ui" class="look-off" aria-hidden="true">
+      <span class="look-ring"></span>
+      <span class="look-dot" id="look-dot"></span>
+    </div>
+
+    <!-- 标题 -->
+    <section id="menu" class="overlay menu hidden" aria-label="晚风路 标题">
+      <div class="menu-inner">
+        <div class="eyebrow"><span class="eyebrow-dot"></span>WANFENG ROAD<span class="sep">/</span>黄昏 18:42</div>
+        <h1 class="title">
+          <span class="title-cn">晚风路</span>
+          <span class="title-en">WANFENG ROAD</span>
+        </h1>
+        <p class="tagline">傍晚的江风从桥那头吹来，路灯一盏盏亮起。<br>沿河堤走到星河湾，骑单车、电动车，过望江桥去城外野甸：镜水塘的白鹭、草甸上的小鹿，和一路的小猫。</p>
+        <div class="actions">
+          <button id="btn-start" class="btn btn-primary" type="button">
+            <span class="btn-glyph">▶</span>
+            <span class="btn-text"><b>开始漫步</b><small>第一人称 · 可骑行 · 可进店</small></span>
+          </button>
+          <button id="btn-auto" class="btn btn-ghost" type="button">
+            <span class="btn-glyph">♪</span>
+            <span class="btn-text"><b>自动散步</b><small>放下鼠标，沿江逛到星河湾</small></span>
+          </button>
+        </div>
+        <ul class="keyhints">
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>行走 / 骑行</span></li>
+          <li><kbd>鼠标</kbd><span>望向</span></li>
+          <li><kbd>F</kbd><span>互动 / 上下车</span></li>
+          <li><kbd>Shift</kbd><span>快走 / 加速</span></li>
+          <li><kbd>B</kbd><span>车铃</span></li>
+          <li><kbd>T</kbd><span>换天气</span></li>
+          <li><kbd>J</kbd><span>手账</span></li>
+          <li><kbd>M</kbd><span>环境声</span></li>
+          <li><kbd>T</kbd><span>换天气</span></li>
+          <li><kbd>Esc</kbd><span>暂停</span></li>
+        </ul>
+      </div>
+      <footer class="menu-foot">
+        <button id="btn-sound" class="sound-toggle" type="button" aria-pressed="true">
+          <span class="sound-dot"></span><span id="sound-label">声音 开</span>
+        </button>
+        <span class="foot-note">建议佩戴耳机 · 场景与声音均为程序化实时生成</span>
+      </footer>
+    </section>
+
+    <!-- 暂停 -->
+    <section id="pause" class="overlay pause hidden" aria-label="已暂停">
+      <div class="pause-card">
+        <div class="eyebrow"><span class="eyebrow-dot"></span>PAUSED<span class="sep">/</span><span id="pause-clock">18:42</span></div>
+        <h2>歇一会儿</h2>
+        <p class="pause-loc" id="pause-loc">晚风路</p>
+        <div class="actions pause-actions">
+          <button id="btn-resume" class="btn btn-primary" type="button">
+            <span class="btn-glyph">▶</span>
+            <span class="btn-text"><b>继续漫步</b><small>Esc 或点击继续</small></span>
+          </button>
+          <button id="btn-pause-auto" class="btn btn-ghost" type="button">
+            <span class="btn-glyph">♪</span>
+            <span class="btn-text"><b>自动散步</b><small>沿江走一圈</small></span>
+          </button>
+          <button id="btn-title" class="btn btn-ghost" type="button">
+            <span class="btn-glyph">⌂</span>
+            <span class="btn-text"><b>回到标题</b><small>重新出发</small></span>
+          </button>
+        </div>
+        <p class="pause-tip">按 <kbd>F</kbd> 与长椅、店铺、摩天轮、小猫互动；走到单车或电动车旁按 <kbd>F</kbd> 骑上去（<kbd>Shift</kbd> 全速），过望江桥就是城外野甸；<kbd>B</kbd> 按车铃；<kbd>T</kbd> 换天气（晴 / 微风 / 细雨 / 大雨 / 暴雨 / 自动，雨天有雨声和雷）；<kbd>J</kbd> 翻开晚风手账。若浏览器或内嵌预览不允许锁定鼠标，会自动切换为自由视角：移动鼠标转向（越靠边越快、回到中心圆环停下），按住左键可精细拖动；触屏按住画面拖动即可。按 <kbd>H</kbd> 隐藏界面。</p>
+      </div>
+    </section>
+
+    <!-- 游戏内界面 -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div class="loc">
+          <span class="loc-cn" id="loc-cn">晚风路</span>
+          <span class="loc-sub" id="loc-sub">WANFENG ROAD</span>
+        </div>
+        <div class="loc weather-chip" id="weather-chip" title="按 T 切换天气">
+          <span class="weather-icon" id="weather-icon">✦</span>
+          <span id="weather-label">晴</span>
+          <span class="weather-kbd"><kbd>T</kbd></span>
+        </div>
+        <div class="hud-btns">
+          <span class="hud-hint" id="hint-sound"><kbd>M</kbd> 声音</span>
+          <span class="hud-hint"><kbd>F</kbd> 互动</span>
+          <span class="hud-hint"><kbd>J</kbd> 手账</span>
+          <span class="hud-hint"><kbd>H</kbd> 界面</span>
+          <span class="hud-hint"><kbd>Esc</kbd> 暂停</span>
+        </div>
+      </div>
+
+      <!-- 晚风手账 -->
+      <div id="journal" class="journal" role="status" aria-live="polite">
+        <div class="journal-head">
+          <span class="journal-title">晚风手账</span>
+          <span class="journal-count" id="journal-count">0/11</span>
+        </div>
+        <div class="journal-latest" id="journal-latest">去城里逛逛，记下今天的小事</div>
+        <ul class="journal-list" id="journal-list" aria-hidden="true">
+          <li data-jid="cat">摸摸小猫</li>
+          <li data-jid="bike">骑上单车（电动车也行）</li>
+          <li data-jid="ferris">坐一圈摩天轮</li>
+          <li data-jid="restaurant">小馆吃阳春面</li>
+          <li data-jid="dessert">糖水喝桂花酒酿</li>
+          <li data-jid="grocery">杂货铺买热可可</li>
+          <li data-jid="record">唱片行听黑胶</li>
+          <li data-jid="bench">长椅上歇脚</li>
+          <li data-jid="vending">售货机买热饮</li>
+          <li data-jid="postbox">寄出一张明信片</li>
+          <li data-jid="snack">小吃部买小笼包</li>
+        </ul>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="progress" aria-hidden="true">
+          <span class="p-label">晚风路</span>
+          <div class="p-track"><div class="p-fill" id="p-fill"></div><div class="p-dot" id="p-dot"></div></div>
+          <span class="p-label">星河湾</span>
+        </div>
+        <div class="mode-pill hidden" id="mode-pill">自动散步中 · 按方向键或点击画面接管</div>
+      </div>
+
+      <!-- 互动提示（可点击 / 触屏点按） -->
+      <div id="prompt" class="prompt hidden" role="button" aria-live="polite">
+        <kbd>F</kbd>
+        <span class="prompt-text" id="prompt-text">互动</span>
+        <span class="prompt-bar hidden" id="prompt-bar"><span class="prompt-fill" id="prompt-fill"></span></span>
+      </div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite">
+        <div class="toast-cn" id="toast-cn"></div>
+        <div class="toast-sub" id="toast-sub"></div>
+      </div>
+      <div id="retry-hint" class="retry-hint hidden">移动鼠标转向（越靠边越快）· 按住左键可精细拖动 · WASD 行走</div>
+    </div>
+
+    <!-- 触屏摇杆 -->
+    <div id="joy" class="joy hidden" aria-hidden="true"><div class="joy-knob" id="joy-knob"></div></div>
+
+    <!-- 加载 -->
+    <section id="loading" class="overlay loading" aria-label="加载中">
+      <div class="loading-inner">
+        <div class="loading-mark">晚风路</div>
+        <div class="loading-bar"><span></span></div>
+        <div class="loading-text" id="loading-text">正在等天色暗下来…</div>
+      </div>
+    </section>
+  </div>
+  <script src="dist/bundle.js"></script>
+</body>
+</html>

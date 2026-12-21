@@ -1,0 +1,11 @@
+# 依赖与本地产物不入库
+node_modules/
+
+# 本地截图 / 录屏 / 验收报告
+shots/
+
+# 大体积媒体素材（README 附件，不部署到 Pages）
+media/
+
+# 系统杂项
+Thumbs.db
