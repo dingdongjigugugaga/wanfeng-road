@@ -408,6 +408,36 @@ async function desktopSuite(browser) {
   await page.evaluate(() => window.__WANFENG__.setWeather('auto'));
   await sleep(400);
 
+  // ---- 夜空与流星雨：深夜银河 / 流星 / 许愿 / 渔火 / Y 键 ----
+  const n0 = await page.evaluate(() => window.__WANFENG__.night);
+  check('夜色系统就位（自动模式在呼吸）', n0 && n0.auto && n0.night <= 0.9 && typeof n0.meteorsSeen === 'number', JSON.stringify(n0));
+  // 起点抬头看：切到深夜，银河亮星与流星池可见且不拖帧
+  await page.evaluate(() => { window.__WANFENG__.setNight(1); window.__WANFENG__.teleport(3.6, 14.6, 0.03, 1.2); });
+  await sleep(2600);
+  const nNight = await page.evaluate(() => ({ n: window.__WANFENG__.night, fps: window.__WANFENG__.fps, info: window.__WANFENG__.renderInfo }));
+  check('深夜：夜色拉满、抬头看星不拖帧（≥40fps）', nNight.n.night > 0.8 && nNight.fps >= 40, `night=${nNight.n.night}, ${nNight.fps} fps, tris=${nNight.info.triangles}`);
+  // 流星雨：强制爆发，4 秒内应见到活跃流星
+  await page.evaluate(() => window.__WANFENG__.forceShower());
+  const seenMeteor = await page.waitForFunction(() => window.__WANFENG__.night.meteorsActive > 0 || window.__WANFENG__.night.meteorsSeen > 0, null, { timeout: 6000 }).then(() => true).catch(() => false);
+  check('流星雨：爆发后出现流星', seenMeteor, JSON.stringify(await page.evaluate(() => window.__WANFENG__.night)));
+  // 保持抬头，等看见 3 颗流星 -> 自动记入「对着流星许了愿」
+  const wished = await page.waitForFunction(() => window.__WANFENG__.journal.includes('meteor'), null, { timeout: 30000 }).then(() => true).catch(() => false);
+  check('抬头看 3 颗流星：手账记下「对着流星许了愿」', wished, JSON.stringify(await page.evaluate(() => window.__WANFENG__.night)));
+  // 走到江边等夜渔船的灯 -> 「望见江心一点渔火」
+  await page.evaluate(() => window.__WANFENG__.teleport(7.5, -34, -1.2, 0.1));
+  const boatSeen = await page.waitForFunction(() => window.__WANFENG__.journal.includes('fishing'), null, { timeout: 20000 }).then(() => true).catch(() => false);
+  check('夜里走到江边：望见江心渔火并记入手账', boatSeen, JSON.stringify(await page.evaluate(() => window.__WANFENG__.night)));
+  // Y 键循环：深夜 -> 黄昏（等渐变落下来）-> 自动
+  await page.keyboard.press('KeyY');
+  await page.waitForFunction(() => window.__WANFENG__.night.night < 0.35, null, { timeout: 4000 }).then(() => true).catch(() => false);
+  await page.keyboard.press('KeyY');
+  await sleep(320);
+  const yAuto = await page.evaluate(() => window.__WANFENG__.night);
+  check('Y 键循环夜色：深夜 -> 黄昏 -> 自动', yAuto.auto && yAuto.night < 0.5, `auto=${yAuto.auto}, night=${yAuto.night}`);
+  // 回到自动夜色并把视角放平，别影响后续用例
+  await page.evaluate(() => { window.__WANFENG__.setNight('auto'); window.__WANFENG__.teleport(3.6, 14.6, 0.03, 0.05); });
+  await sleep(400);
+
   check('桌面端无 console.error / pageerror / 资源加载失败', errs.length === 0, errs.slice(0, 6).join(' | '));
   await ctx.close();
   return { perf };
@@ -865,7 +895,8 @@ async function interactionSuite(browser) {
     total: document.querySelectorAll('#journal-list li').length,
     text: document.getElementById('journal-count').textContent,
   }));
-  check('J 键展开晚风手账，11 项全部点亮', jui.open && jui.done === 11 && jui.total === 11 && jui.text === '11/11', `${jui.done}/${jui.total}, ${jui.text}`);
+  check('J 键展开晚风手账：13 项清单、本局解锁的全部点亮（夜空 2 项已在桌面套件走真实流程验证）',
+    jui.open && jui.total === 13 && jui.done >= 11 && jui.text === `${jui.done}/13`, `${jui.done}/${jui.total}, ${jui.text}`);
   await page.screenshot({ path: path.join(outDir, 'verify_journal.png') });
   await press('KeyJ', 320);
   const juiClosed = await W(() => document.getElementById('journal').classList.contains('open'));

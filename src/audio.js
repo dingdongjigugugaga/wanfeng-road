@@ -40,6 +40,14 @@ export class Ambience {
     this.windLevel = 0;
     this.windTarget = 0;
     this.nextThunder = 0;
+    // 夜色：夜间静化 / 夜枭 / 摇橹水声，setNight() 驱动
+    this.nightLevel = 0;
+    this.nightTarget = 0;
+    this._padBase = null;
+    this._chimeBase = null;
+    this._nightCritterBase = null;
+    this.nextOwlTime = 0;
+    this.nextOarTime = 0;
   }
 
   get state() {
@@ -237,6 +245,8 @@ export class Ambience {
     this._windBase = this.windGain.gain.value;
     this._breezeBase = breezeGain.gain.value;
     this._breezeGain = breezeGain;
+    this._riverBase = this.riverGain.gain.value;
+    this._padBase = this.padBus.gain.value;
 
     this.chimeBus = ctx.createGain();
     this.chimeBus.gain.value = 0.85;
@@ -244,6 +254,7 @@ export class Ambience {
     const chimeSend = ctx.createGain();
     chimeSend.gain.value = 0.6;
     this.chimeBus.connect(chimeSend).connect(this.reverbIn);
+    this._chimeBase = this.chimeBus.gain.value;
 
     const now = ctx.currentTime;
     this.nextChordTime = now + 0.3;
@@ -475,6 +486,126 @@ export class Ambience {
     if (this._breezeGain && this._breezeBase !== undefined) {
       this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 2.6), now, 0.6);
     }
+    // 夜色：人声铺底与风铃退后半步，河水声更清、风更低——安静带一点孤独
+    this.nightLevel += (this.nightTarget - this.nightLevel) * 0.015;
+    const nl = this.nightLevel;
+    if (this._padBase !== null) {
+      this.padBus.gain.setTargetAtTime(this._padBase * (1 - nl * 0.55), now, 1.2);
+    }
+    if (this._chimeBase !== null) {
+      this.chimeBus.gain.setTargetAtTime(this._chimeBase * (1 - nl * 0.45), now, 1.2);
+    }
+    if (this._riverBase !== undefined) {
+      this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35), now, 1.2);
+    }
+    if (this._windBase !== undefined) {
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9) * (1 - nl * 0.22), now, 0.6);
+    }
+    // 夜枭：深夜偶尔一声远远的「呜——呜」
+    if (nl > 0.45 && now > this.nextOwlTime) {
+      this._scheduleOwl(now + 0.1);
+      this.nextOwlTime = now + 28 + Math.random() * 44;
+    }
+    // 摇橹声：夜渔船划过时节奏性的吱呀水声（音量随夜色抬升）
+    if (nl > 0.25 && now > this.nextOarTime) {
+      this._scheduleOar(now + 0.1);
+      this.nextOarTime = now + 3.4 + Math.random() * 3.4;
+    }
+  }
+
+  /**
+   * 夜色音效：由 nightsky.js 每帧调用。night 0..1 抬升夜里层（夜枭 / 摇橹 / 静化）。
+   */
+  setNight(night) {
+    this.nightTarget = night;
+  }
+
+  /** 深夜远处的一声夜枭，两拍低鸣，空旷而轻。 */
+  _scheduleOwl(at) {
+    const ctx = this.ctx;
+    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (panner) panner.pan.value = Math.random() * 1.6 - 0.8;
+    const out = ctx.createGain();
+    out.gain.value = 1;
+    for (const [dt0, gain0, f0] of [[0, 0.05, 400], [0.95, 0.032, 352]]) {
+      const t0 = at + dt0;
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f0, t0);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.74, t0 + 0.34);
+      const vib = ctx.createOscillator();
+      vib.type = 'sine';
+      vib.frequency.value = 5.4;
+      const vibG = ctx.createGain();
+      vibG.gain.value = 3.2;
+      vib.connect(vibG).connect(o.frequency);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(gain0, t0 + 0.11);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 900;
+      f.Q.value = 0.5;
+      o.connect(g).connect(f).connect(out);
+      o.start(t0);
+      o.stop(t0 + 0.62);
+      vib.start(t0);
+      vib.stop(t0 + 0.62);
+    }
+    if (panner) {
+      out.connect(panner).connect(this.master);
+    } else {
+      out.connect(this.master);
+    }
+    const send = ctx.createGain();
+    send.gain.value = 0.6;
+    out.connect(send).connect(this.reverbIn);
+  }
+
+  /** 江心夜渔船的摇橹声：吱呀一声 + 水花轻拍，很轻很慢。 */
+  _scheduleOar(at) {
+    const ctx = this.ctx;
+    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (panner) panner.pan.value = Math.random() * 1.8 - 0.9;
+    const out = ctx.createGain();
+    out.gain.value = this.nightLevel * 0.5;
+    // 吱呀：短促的窄带噪声
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 480;
+    bp.Q.value = 7;
+    const g1 = ctx.createGain();
+    const t0 = at;
+    g1.gain.setValueAtTime(0.0001, t0);
+    g1.gain.linearRampToValueAtTime(0.5, t0 + 0.06);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4);
+    src.connect(bp).connect(g1).connect(out);
+    src.start(t0, Math.random() * 2.0, 0.5);
+    // 水花：低通噪声轻拍两下
+    for (const [dt0, g0] of [[0.32, 0.2], [0.72, 0.12]]) {
+      const splash = ctx.createBufferSource();
+      splash.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 620;
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.0001, t0 + dt0);
+      g2.gain.linearRampToValueAtTime(g0, t0 + dt0 + 0.05);
+      g2.gain.exponentialRampToValueAtTime(0.0001, t0 + dt0 + 0.3);
+      splash.connect(lp).connect(g2).connect(out);
+      splash.start(t0 + dt0, Math.random() * 2.0, 0.4);
+    }
+    if (panner) {
+      out.connect(panner).connect(this.master);
+    } else {
+      out.connect(this.master);
+    }
+    const send = ctx.createGain();
+    send.gain.value = 0.35;
+    out.connect(send).connect(this.reverbIn);
   }
 
   /**

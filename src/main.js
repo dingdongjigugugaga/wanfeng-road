@@ -9,6 +9,7 @@ import { initHeroes } from './heroes.js';
 import { createWorld } from './world.js';
 import { Ambience } from './audio.js';
 import { createWeather } from './weather.js';
+import { createNightSky } from './nightsky.js';
 import { LAYOUT, AUTO_STROLL_POINTS, zoneAt, groundHeight } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -79,7 +80,7 @@ const TAU = Math.PI * 2;
 const FERRIS_LAP = TAU * 0.975;
 
 /** 手账：11 件在城里可以做的暖小事。 */
-const JOURNAL_IDS = ['cat', 'bike', 'ferris', 'restaurant', 'dessert', 'grocery', 'record', 'bench', 'vending', 'postbox', 'snack'];
+const JOURNAL_IDS = ['cat', 'bike', 'ferris', 'restaurant', 'dessert', 'grocery', 'record', 'bench', 'vending', 'postbox', 'snack', 'meteor', 'fishing'];
 const JOURNAL_LABELS = {
   cat: '摸了摸小猫',
   bike: '骑上单车',
@@ -92,6 +93,8 @@ const JOURNAL_LABELS = {
   vending: '售货机买了热饮',
   postbox: '寄出一张明信片',
   snack: '小吃部买了小笼包',
+  meteor: '对着流星许了愿',
+  fishing: '望见江心一点渔火',
 };
 
 /** 短互动（买 / 听 / 寄 / 外带）的时长、音效与文案。 */
@@ -122,6 +125,7 @@ const state = {
   zoneId: '',
   weatherLabel: '',
   weatherShown: false,
+  nightIcon: false,
   autoU: 0,
   autoFovKick: 0,
   timeScale: 1,
@@ -144,9 +148,13 @@ const state = {
   promptLabel: '',
   promptVisible: false,
   journalFlash: 0,
+  // 夜色：Y 键循环提示、流星雨 toast、夜渔船 toast、许愿进度
+  nightToastShown: 0,
+  showerToastAt: 0,
+  wishCount: 0,
 };
 
-let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather;
+let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather, nightsky;
 const hearts = [];
 let heartTex = null;
 
@@ -306,6 +314,14 @@ function updateWeatherLabel() {
     state.weatherLabel = label;
     els.weatherLabel.textContent = label;
     els.weatherIcon.textContent = WEATHER_ICONS[label] || '✦';
+  }
+  // 深夜时图标换成弯月（天气标签不变）
+  if (nightsky) {
+    const isNight = nightsky.nightValue() > 0.55;
+    if (isNight !== state.nightIcon) {
+      state.nightIcon = isNight;
+      els.weatherIcon.textContent = isNight ? '☾' : (WEATHER_ICONS[label] || '✦');
+    }
   }
   // 入夜后第一次走到 HUD 激活时，天气芯片淡入（不抢 toast 的戏）
   if (!state.weatherShown) {
@@ -1167,6 +1183,24 @@ function onKeyDown(e) {
     toggleSound();
     return;
   }
+  if (e.code === 'KeyY') {
+    if (!nightsky) return;
+    const v = nightsky.nightValue();
+    const cur = nightsky.info().auto ? 'auto' : v > 0.5 ? 'night' : 'dusk';
+    const next = cur === 'auto' ? 'night' : cur === 'night' ? 'dusk' : 'auto';
+    if (next === 'auto') {
+      nightsky.setNight('auto');
+      showToast({ label: '夜色 · 自动', sub: '天色会在黄昏与深夜之间慢慢呼吸' });
+    } else if (next === 'night') {
+      nightsky.setNight(1);
+      showToast({ label: '夜色 · 深夜', sub: '银河出来了，抬头看流星' });
+    } else {
+      nightsky.setNight(0);
+      showToast({ label: '夜色 · 黄昏', sub: '晚霞回到江面上' });
+    }
+    e.preventDefault?.();
+    return;
+  }
   if (e.code === 'KeyT') {
     const w = weather ? weather.cycle() : null;
     if (w) {
@@ -1697,12 +1731,52 @@ function update(dt) {
     weather.update(dt, t, camera.position);
     if (gradePass) gradePass.uniforms.uFlash.value = weather.flash();
   }
+  if (nightsky) {
+    nightsky.update(dt, t, camera.position, { yaw: state.yaw, pitch: state.pitch });
+  }
   audio.update();
 
   if (state.mode === 'walk' || state.mode === 'auto' || state.mode === 'paused') {
     updateZone();
     updateProgress();
     updateWeatherLabel();
+    updateNightCues();
+  }
+}
+
+/**
+ * 夜色里的关键时刻：入夜问候、流星雨预告、许愿与渔火手账。
+ * 全部走轻量查询 + 标志位，不产生每帧对象。
+ */
+function updateNightCues() {
+  if (!nightsky) return;
+  const nv = nightsky.nightValue();
+  // 头两次入夜：一句轻轻的提示
+  if (nv > 0.72 && state.nightToastShown < 2 && state.toastTimer <= 0) {
+    state.nightToastShown++;
+    showToast({
+      label: '夜深了',
+      sub: state.nightToastShown === 1 ? '抬头看——星星全出来了，银河横在江上' : '夜风更轻了，江心有一点渔火',
+    });
+    return;
+  }
+  // 流星雨：爆发开始时预告一次
+  if (nightsky.consumeShowerStart()) {
+    showToast({ label: '流星雨', sub: '快抬头——一颗接着一颗' });
+    state.showerToastAt = state.elapsed;
+    return;
+  }
+  // 许愿：看见 3 颗流星（抬头时）自动记入手账
+  const wish = nightsky.wishProgress();
+  if (wish >= 3 && !state.journal.has('meteor')) {
+    journalAdd('meteor');
+    showToast({ label: '✦ 对流星许了愿', sub: '听说对着流星许愿，特别灵' });
+    return;
+  }
+  // 江心渔火
+  if (nightsky.boatDone() && !state.journal.has('fishing')) {
+    journalAdd('fishing');
+    showToast({ label: '江心渔火', sub: '一盏灯，慢慢漂过整条江的安静' });
   }
 }
 
@@ -1854,6 +1928,17 @@ async function boot() {
     pixelHeight: Math.round(window.innerHeight * pr),
     windU: world.windU,
   });
+  // 夜空与流星雨：在天气之后每帧叠加（深夜银河、月亮、流星、夜渔船、夜枭）
+  nightsky = createNightSky(scene, {
+    sky: world.sky,
+    water: world.water,
+    sun: world.sun,
+    hemi: world.hemi,
+    fill: world.fill,
+    groundY,
+    audio,
+    weather,
+  });
   timer = new THREE.Timer();
   timer.connect(document);
 
@@ -1928,6 +2013,17 @@ async function boot() {
     setWeather(mode) {
       if (weather) weather.setMode(mode);
       return weather ? weather.info() : null;
+    },
+    get night() {
+      return nightsky ? nightsky.info() : null;
+    },
+    setNight(v) {
+      if (nightsky) nightsky.setNight(v);
+      return nightsky ? nightsky.info() : null;
+    },
+    forceShower() {
+      if (nightsky) nightsky.forceShower();
+      return nightsky ? nightsky.info() : null;
     },
     get ride() {
       if (!state.ride) return null;
