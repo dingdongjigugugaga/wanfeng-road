@@ -1185,15 +1185,18 @@ function onKeyDown(e) {
   }
   if (e.code === 'KeyY') {
     if (!nightsky) return;
-    const v = nightsky.nightValue();
-    const cur = nightsky.info().auto ? 'auto' : v > 0.5 ? 'night' : 'dusk';
-    const next = cur === 'auto' ? 'night' : cur === 'night' ? 'dusk' : 'auto';
+    const info = nightsky.info();
+    const cur = info.auto ? 'auto' : info.mode;
+    const next = cur === 'auto' ? 'blue' : cur === 'blue' ? 'night' : cur === 'night' ? 'dusk' : 'auto';
     if (next === 'auto') {
       nightsky.setNight('auto');
       showToast({ label: '夜色 · 自动', sub: '天色会在黄昏与深夜之间慢慢呼吸' });
+    } else if (next === 'blue') {
+      nightsky.setNight(0.6);
+      showToast({ label: '夜色 · 蓝调', sub: '晚霞还挂在天上，星星和银河先出来了' });
     } else if (next === 'night') {
       nightsky.setNight(1);
-      showToast({ label: '夜色 · 深夜', sub: '银河出来了，抬头看流星' });
+      showToast({ label: '夜色 · 深夜', sub: '月光铺在江面上，抬头看流星' });
     } else {
       nightsky.setNight(0);
       showToast({ label: '夜色 · 黄昏', sub: '晚霞回到江面上' });

@@ -257,6 +257,7 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
 
   const state = {
     auto: true,
+    manual: 'dusk',
     night: 0,
     target: 0,
     // 流星
@@ -353,6 +354,9 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
     const n = state.night;
 
     // —— 天空：夜色 uniform（银河 / 星海 / 月亮都在 shader 里）——
+    // 蓝调时刻（黄昏→深夜中段）：粉紫晚霞与深蓝星空同框，星星/银河提前亮起
+    const bh = smoothstep(0.08, 0.36, n) * (1 - smoothstep(0.78, 0.98, n));
+    const nightVis = Math.max(n, bh * 0.94);
     if (sky && sky.material && sky.material.uniforms.uNight) {
       sky.material.uniforms.uNight.value = n * (1 - Math.min(1, veil));
     }
@@ -377,7 +381,7 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
     stars.position.set(camPos.x, 0, camPos.z);
     const su = stars.material.uniforms;
     su.uTime.value = t;
-    su.uNight.value = n * (1 - Math.min(1, veil));
+    su.uNight.value = nightVis * (1 - Math.min(1, veil));
 
     // —— 流星调度 ——
     const nightFactor = Math.max(0, (n - 0.22) / 0.78);
@@ -469,6 +473,7 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
       }
       state.auto = false;
       state.target = Math.min(1, Math.max(0, Number(v) || 0));
+      state.manual = state.target > 0.8 ? 'night' : state.target > 0.25 ? 'blue' : 'dusk';
     },
     forceShower() {
       startShower();
@@ -477,6 +482,7 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
       return {
         night: Math.round(state.night * 1000) / 1000,
         auto: state.auto,
+        mode: state.auto ? 'auto' : state.manual,
         meteorsActive: meteors.filter((m) => m.active).length,
         meteorsSeen: state.meteorsSeen,
         shower: state.shower,

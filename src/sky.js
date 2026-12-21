@@ -83,6 +83,8 @@ void main() {
   float y = dir.y;
   float h = clamp(y, 0.0, 1.0);
 
+  // --- 蓝调时刻：黄昏 → 深夜的中段，粉紫晚霞云与深蓝星空同框（参考视频的招牌画面）---
+  float bh = smoothstep(0.08, 0.36, uNight) * (1.0 - smoothstep(0.78, 0.98, uNight));
   // --- base gradient: peach horizon -> rose -> violet -> indigo -------------
   // 夜色：整条渐变沉入深蓝夜空，地平线只留一抹城市余光
   vec3 zenC = mix(uZenith, vec3(0.024, 0.034, 0.098), uNight);
@@ -90,6 +92,14 @@ void main() {
   vec3 midC = mix(uMid,    vec3(0.078, 0.092, 0.212), uNight);
   vec3 lowC = mix(uLow,    vec3(0.115, 0.126, 0.264), uNight);
   vec3 horC = mix(uHorizon, vec3(0.196, 0.170, 0.247), uNight);
+  // 蓝调时刻：天穹提前沉入饱和的靛蓝，地平线还留一抹粉霞
+  zenC = mix(zenC, vec3(0.012, 0.024, 0.084), bh);
+  uppC = mix(uppC, vec3(0.016, 0.030, 0.098), bh);
+  midC = mix(midC, vec3(0.026, 0.044, 0.122), bh);
+  lowC = mix(lowC, vec3(0.066, 0.062, 0.154), bh);
+  horC = mix(horC, vec3(0.300, 0.170, 0.320), bh);
+  // 蓝调时星星与银河提前亮起来（不必等到全黑）
+  float nightVis = max(uNight, bh * 0.94);
   vec3 sky = mix(horC, lowC, smoothstep(0.0, 0.075, h));
   sky = mix(sky, midC, smoothstep(0.05, 0.22, h));
   sky = mix(sky, uppC, smoothstep(0.18, 0.48, h));
@@ -99,7 +109,7 @@ void main() {
   float sunAz = max(dot(normalize(dir.xz + vec2(0.0001)), sunXZ), 0.0);
   float sunGlow = pow(sunAz, 3.2);
   float lowSky = 1.0 - smoothstep(0.02, 0.34, y);
-  sky = mix(sky, uWarm, sunGlow * (1.0 - smoothstep(0.0, 0.25, h)) * 0.5 * (1.0 - uNight * 0.9));
+  sky = mix(sky, uWarm, sunGlow * (1.0 - smoothstep(0.0, 0.25, h)) * 0.5 * (1.0 - smoothstep(0.0, 0.7, uNight) * 0.95));
 
   // --- altocumulus layer ----------------------------------------------------
   // Planar projection makes the cloud deck recede to the horizon like a real ceiling.
@@ -139,13 +149,17 @@ void main() {
   vec3 core = mix(uCloudDark, uCloudMid, 0.1 + 0.34 * rise);
   core = mix(core, uCloudDark * 0.72, smoothstep(0.66, 0.86, f) * 0.5);
   // 夜色：云被城市光从下面淡淡染一点暖，主体沉入夜蓝
+  // 蓝调时刻（bh）云仍是晚霞的粉紫，等深夜真正降临才暗下去
+  float cloudNight = smoothstep(0.70, 0.98, uNight);
   vec3 nightLit = mix(vec3(0.10, 0.11, 0.20), vec3(0.16, 0.15, 0.24), rise);
   vec3 nightCore = vec3(0.05, 0.055, 0.115);
-  lit = mix(lit, nightLit, uNight);
-  core = mix(core, nightCore, uNight);
+  lit = mix(lit, nightLit, cloudNight);
+  core = mix(core, nightCore, cloudNight);
   vec3 cloudCol = mix(lit, core, thick * (0.88 - 0.34 * rise));
+  // 蓝调时刻：晚霞云更浓更玫红，与靛蓝天幕形成对比
+  cloudCol = mix(cloudCol, cloudCol * vec3(0.84, 0.63, 0.80), bh);
   // luminous thin edges catching the last light
-  cloudCol += (uCloudPeach * 0.45 + uCloudLight * 0.55) * rim * (0.2 + 0.46 * sunGlow + 0.28 * lowSky) * 0.36 * (1.0 - uNight);
+  cloudCol += (uCloudPeach * 0.45 + uCloudLight * 0.55) * rim * (0.2 + 0.46 * sunGlow + 0.28 * lowSky) * 0.36 * (1.0 - cloudNight);
 
   // atmospheric fade of clouds right at the horizon
   vec3 horizonHaze = mix(uHorizon, uLow, 0.45);
@@ -156,7 +170,7 @@ void main() {
   vec3 col = mix(sky, cloudCol, cloudAlpha);
 
   // thin bright fringe where clouds meet the horizon glow
-  float glowBand = (1.0 - smoothstep(0.0, 0.07, abs(y - 0.016))) * (0.25 + 0.5 * sunGlow) * (1.0 - uNight * 0.85);
+  float glowBand = (1.0 - smoothstep(0.0, 0.07, abs(y - 0.016))) * (0.25 + 0.5 * sunGlow) * (1.0 - cloudNight * 0.85);
   col += uWarm * glowBand * 0.2;
 
   // --- stars, visible through cloud gaps and higher up ----------------------
@@ -172,8 +186,8 @@ void main() {
   float sd = length(sf - off);
   float star = smoothstep(0.085, 0.0, sd) * step(0.90, h1) * (0.35 + 0.65 * h2);
   float twinkle = 0.55 + 0.45 * sin(uTime * (1.1 + h2 * 2.4) + h1 * 53.0);
-  // 夜里低仰角也见星，闪烁对比更强
-  float elFade = mix(smoothstep(0.10, 0.38, y), smoothstep(0.030, 0.16, y), uNight);
+  // 夜里低仰角也见星，闪烁对比更强（蓝调时刻提前亮起）
+  float elFade = mix(smoothstep(0.10, 0.38, y), smoothstep(0.030, 0.16, y), nightVis);
   star *= twinkle * elFade * (1.0 - smoothstep(0.45, 0.8, y) * 0.3);
   star *= 0.75 + 0.75 * h2;
   // 夜间第二层更密的微星
@@ -183,11 +197,11 @@ void main() {
   float h12 = hash21(sid2 + 17.7);
   vec2 off2 = (vec2(hash21(sid2 + 21.3), hash21(sid2 + 8.9)) - 0.5) * 0.8;
   float star2 = smoothstep(0.10, 0.0, length(sf2 - off2)) * step(0.93, h12) * twinkle * elFade;
-  col += (vec3(0.88, 0.85, 1.0) * star * 1.25 + vec3(0.72, 0.78, 0.95) * star2 * 0.5 * uNight)
-       * (1.0 - cloudAlpha) * (1.0 + uNight * 1.05) * (1.0 - uDim);
+  col += (vec3(0.88, 0.85, 1.0) * star * 1.25 + vec3(0.72, 0.78, 0.95) * star2 * 0.5 * nightVis)
+       * (1.0 - cloudAlpha) * (1.0 + nightVis * 1.05) * (1.0 - uDim);
 
   // --- 银河：斜跨天穹的星尘带（夜里浮现，阴雨被云水掩住） --------------------
-  float nightSky = uNight * (1.0 - uDim);
+  float nightSky = nightVis * (1.0 - uDim);
   if (nightSky > 0.004) {
     vec3 mwN = normalize(vec3(0.58, 0.30, 0.76));
     vec3 mwU = normalize(cross(mwN, vec3(0.0, 1.0, 0.0)));
@@ -211,15 +225,16 @@ void main() {
     float mstar = smoothstep(0.11, 0.0, length(mf - moff)) * step(0.90, mh);
     vec3 mwCol = mix(vec3(0.42, 0.55, 0.86), vec3(0.76, 0.72, 0.94), dust);
     col += (mwCol * mw * 1.35 + mwCol * mwGlow * 0.30 + vec3(0.80, 0.84, 1.0) * mstar * 0.75)
-         * nightSky * (1.0 - cloudAlpha) * smoothstep(0.015, 0.10, y);
+         * nightSky * (1.0 + bh * 0.08) * (1.0 - cloudAlpha) * smoothstep(0.015, 0.10, y);
   }
 
-  // --- 一弯夜月：固定天区的小圆盘与柔和光晕 ---------------------------------
+  // --- 一弯夜月：固定天区的小圆盘与柔和光晕（蓝调时刻先让位给银河，深夜才升起）-----
+  float moonUp = smoothstep(0.66, 0.94, uNight);
   float mDot = dot(dir, normalize(vec3(0.55, 0.60, -0.58)));
   float moonDisc = smoothstep(0.99964, 0.99986, mDot);
   float moonHalo = pow(max(mDot, 0.0), 850.0) * 0.55 + pow(max(mDot, 0.0), 110.0) * 0.10;
   col += (vec3(1.0, 0.985, 0.92) * moonDisc * 1.3 + vec3(0.72, 0.80, 1.0) * moonHalo)
-       * uNight * (1.0 - cloudAlpha) * (1.0 - uDim * 0.85);
+       * moonUp * (1.0 - cloudAlpha) * (1.0 - uDim * 0.85);
 
   // 夜里地平线一圈城市余光
   col += vec3(0.32, 0.22, 0.17) * uNight * (1.0 - smoothstep(0.0, 0.09, y)) * 0.14 * (1.0 - cloudAlpha * 0.4);

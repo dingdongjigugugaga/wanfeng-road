@@ -416,6 +416,14 @@ async function desktopSuite(browser) {
   await sleep(2600);
   const nNight = await page.evaluate(() => ({ n: window.__WANFENG__.night, fps: window.__WANFENG__.fps, info: window.__WANFENG__.renderInfo }));
   check('深夜：夜色拉满、抬头看星不拖帧（≥40fps）', nNight.n.night > 0.8 && nNight.fps >= 40, `night=${nNight.n.night}, ${nNight.fps} fps, tris=${nNight.info.triangles}`);
+  // 蓝调时刻：黄昏 → 深夜的中段（粉紫晚霞云 + 深蓝星空同框，参考视频的招牌画面）
+  await page.evaluate(() => window.__WANFENG__.setNight(0.6));
+  const seenBlue = await page.waitForFunction(() => { const n = window.__WANFENG__.night.night; return n > 0.5 && n < 0.74; }, null, { timeout: 20000 }).then(() => true).catch(() => false);
+  const nBlue = await page.evaluate(() => ({ n: window.__WANFENG__.night, fps: window.__WANFENG__.fps }));
+  check('蓝调时刻：夜色中段（粉云与星空同框）画面正常不掉帧', seenBlue && nBlue.fps >= 40, `night=${nBlue.n.night}, ${nBlue.fps} fps`);
+  // 回深夜继续测流星雨
+  await page.evaluate(() => window.__WANFENG__.setNight(1));
+  await page.waitForFunction(() => window.__WANFENG__.night.night > 0.92, null, { timeout: 20000 }).catch(() => {});
   // 流星雨：强制爆发，4 秒内应见到活跃流星
   await page.evaluate(() => window.__WANFENG__.forceShower());
   const seenMeteor = await page.waitForFunction(() => window.__WANFENG__.night.meteorsActive > 0 || window.__WANFENG__.night.meteorsSeen > 0, null, { timeout: 6000 }).then(() => true).catch(() => false);
@@ -434,6 +442,10 @@ async function desktopSuite(browser) {
   await sleep(320);
   const yAuto = await page.evaluate(() => window.__WANFENG__.night);
   check('Y 键循环夜色：深夜 -> 黄昏 -> 自动', yAuto.auto && yAuto.night < 0.5, `auto=${yAuto.auto}, night=${yAuto.night}`);
+  // 自动 -> 蓝调：再按一次 Y 进入蓝调时刻
+  await page.keyboard.press('KeyY');
+  const yBlue = await page.waitForFunction(() => { const n = window.__WANFENG__.night; return !n.auto && n.night > 0.42 && n.night < 0.85; }, null, { timeout: 20000 }).then(() => true).catch(() => false);
+  check('Y 键循环夜色：自动 -> 蓝调时刻', yBlue, JSON.stringify(await page.evaluate(() => window.__WANFENG__.night)));
   // 回到自动夜色并把视角放平，别影响后续用例
   await page.evaluate(() => { window.__WANFENG__.setNight('auto'); window.__WANFENG__.teleport(3.6, 14.6, 0.03, 0.05); });
   await sleep(400);
