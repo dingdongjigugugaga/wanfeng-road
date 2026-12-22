@@ -44,8 +44,9 @@ export const LAYOUT = {
   // 步道巡检路线 z=-8 的河堤边界测试直线。
   benches: [16.5, 1.5, -18.5, -47.5, -66, -85, -113.5, -6.6, -31.4, -101.2].map((z) => ({ x: 8.02, z })),
   poles: [30, 4, -25, -55, -85, -115].map((z) => ({ x: -8.95, z })),
-  // 全城可活动范围（旧城边界由碰撞盒限制，见 district.js / wilds.js 的 invisible walls）
-  bounds: { xMin: -21.9, xMax: 226.4, zMin: -232.2, zMax: 18.6 },
+  // 全城可活动范围（旧城边界 / 新巷子由碰撞盒限制，见 district.js / alley.js 的 invisible walls；
+  // xMin 向西扩到 -60，把「灯影巷」新街区包进来）
+  bounds: { xMin: -60.0, xMax: 226.4, zMin: -232.2, zMax: 18.6 },
   oldBounds: { xMin: -9.35, xMax: 8.28, zMin: -124.2, zMax: 18.6 },
   start: { x: 3.6, z: 14.6, yaw: 0.03, pitch: 0.05 },
   eyeHeight: 1.68,
@@ -212,6 +213,33 @@ export function groundHeight(x, z) {
   return x > 0.6 || x < -8.2 ? 0.13 : 0.012;
 }
 
+/**
+ * 灯影巷（晚风路西侧、星河里路口北面的新巷子街区）：
+ * 从路口北侧的口子进去是一条南北向窄巷（主巷），
+ * 中段与北段各有一条横向支巷通到西侧平行的小巷，围成一个可以绕一圈的「回」字。
+ * 所有坐标都是可行走巷道的范围，建筑体块把其余地方填满。
+ */
+export const ALLEY = {
+  xMin: -56.0,
+  xMax: -23.8,
+  zMin: -128.2,
+  zMax: -28.0,
+  lanes: [
+    { id: 'main', x0: -35.2, x1: -31.4, z0: -128.2, z1: -32.0 },
+    { id: 'west', x0: -48.4, x1: -45.2, z0: -87.4, z1: -32.0 },
+    { id: 'northLink', x0: -48.4, x1: -35.2, z0: -35.6, z1: -32.0 },
+    { id: 'southLink', x0: -48.4, x1: -35.2, z0: -87.4, z1: -84.0 },
+  ],
+};
+
+/** 是否站在灯影巷的可行走巷道里（主巷 / 西巷 / 两条横巷）。 */
+export function insideAlley(x, z) {
+  for (const l of ALLEY.lanes) {
+    if (x >= l.x0 && x <= l.x1 && z >= l.z0 && z <= l.z1) return true;
+  }
+  return false;
+}
+
 export const ZONES = [
   {
     id: 'pond',
@@ -272,6 +300,12 @@ export const ZONES = [
     label: '临江小吃部',
     sub: 'LINJIANG SNACKS · 亮了二十年的灯',
     test: (x, z) => x < -3.0 && z > SNACK_ZONE_Z[0] && z < SNACK_ZONE_Z[1],
+  },
+  {
+    id: 'alley',
+    label: '灯影巷',
+    sub: 'LANTERN ALLEY · 雨声、霓虹与拐角的小酒馆',
+    test: (x, z) => x < -22.2 && z > -129.0 && z < -27.5,
   },
   {
     id: 'xinghe',

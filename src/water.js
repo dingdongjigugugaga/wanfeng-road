@@ -275,13 +275,28 @@ export function createWater({ scene, x0, x1, z0, z1, y = -0.7, fogDensity = 0.00
   water.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
   water.name = 'river';
   water.renderOrder = 1;
-  // The mirrored scene is heavily rippled and blurred by the water shader, so
-  // re-rendering it every other frame is visually indistinguishable while
-  // roughly halving the cost of the second full-scene pass.
+  // 河面倒影按需刷新：走动 / 转头时每两帧重绘一次；站定看风景时每 0.7 秒补一帧
+  // （水面波纹、雨圈、畸变都在着色器里逐帧动画，倒影贴图短暂复用几乎看不出来）。
+  // 这样站定拍照 / 验收时不再白白重绘整座城，把帧率留给主画面。
   const renderMirror = water.onBeforeRender;
   let mirrorTick = 0;
+  let mirrorMs = -1e9;
+  let mirrorFrame = -100;
+  const mirrorPos = new THREE.Vector3(1e9, 1e9, 1e9);
+  const mirrorQuat = new THREE.Quaternion();
   water.onBeforeRender = function (renderer, scn, cam) {
-    if ((mirrorTick++ & 1) === 0) renderMirror.call(this, renderer, scn, cam);
+    mirrorTick++;
+    const moved =
+      cam.position.distanceToSquared(mirrorPos) > 0.0004 ||
+      1 - Math.abs(cam.quaternion.dot(mirrorQuat)) > 0.000012;
+    const now = performance.now();
+    const due = moved ? mirrorTick - mirrorFrame >= 2 : now - mirrorMs > 700;
+    if (!due) return;
+    mirrorPos.copy(cam.position);
+    mirrorQuat.copy(cam.quaternion);
+    mirrorMs = now;
+    mirrorFrame = mirrorTick;
+    renderMirror.call(this, renderer, scn, cam);
   };
   scene.add(water);
 

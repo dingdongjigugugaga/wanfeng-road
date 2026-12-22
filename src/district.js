@@ -755,7 +755,10 @@ function buildInvisibleWalls(boxes) {
   // junction: river edge (留出望江桥桥口 z -141.05..-130.65), west end, north edge west of the old houses
   addBox(boxes, 8.28, 9.9, -143.8, -141.3);
   addBox(boxes, 8.28, 9.9, -130.4, -128.0);
-  addBox(boxes, -24.5, -23.5, -144.0, -128.0);
+  // 星河里路口西端：封住横街最西头（灯影巷从 x -35.2..-31.4 的口子向北进入）
+  addBox(boxes, -46.4, -45.8, -143.5, -128.2);
+  // 横街南缘（四间店以西到西端）挡墙，防止从路口西南角走出街区
+  addBox(boxes, -46.4, -11.8, -144.2, -143.5);
   addBox(boxes, -24.0, -9.3, -128.9, -128.2);
   // pocket garden north of the grocery + south of the record shop
   addBox(boxes, -11.8, -10.05, -148.6, -143.4);
@@ -780,9 +783,7 @@ function buildBackdrop(root, K) {
     { x: -1.5, z: -240.5, w: 13, h: 21, face: 'N', seed: 72, wall: '#8a7a80', trim: '#a99aa0' },
     // west end of the cross street
     { x: -48.2, z: -135.8, w: 18.6, h: 19, face: 'E', seed: 73, wall: '#706c86', trim: '#8e8aa4' },
-    // north side of the cross street, west of the old houses
-    { x: -24.8, z: -128.2, w: 10.4, h: 14.5, face: 'S', seed: 74, wall: '#8f7c84', trim: '#ad9aa2' },
-    { x: -36.6, z: -128.2, w: 12.0, h: 18, face: 'S', seed: 75, wall: '#7a7b94', trim: '#9899b2' },
+    // 横街北侧、老街房子以西的整面街坊现在由 alley.js 的「灯影巷」片区接管（中间留出巷口）
     // south side of the cross street, west of the grocery
     { x: -28.8, z: -148.6, w: 12.6, h: 15, face: 'N', seed: 76, wall: '#9a8276', trim: '#b8a094' },
     { x: -42.6, z: -148.6, w: 12.6, h: 12.5, face: 'N', seed: 77, wall: '#7c7890', trim: '#9a96ae' },

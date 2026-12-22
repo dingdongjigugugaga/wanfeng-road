@@ -15,9 +15,11 @@ import {
 } from './textures.js';
 import { createSky } from './sky.js';
 import { createWater } from './water.js';
+import { createWetGround } from './wetGround.js';
 import { createBuildings } from './buildings.js';
 import { createProps } from './props.js';
 import { createDistrict } from './district.js';
+import { createAlley } from './alley.js';
 import { createCrowd } from './crowd.js';
 import { createWilds } from './wilds.js';
 import { createWildlife } from './wildlife.js';
@@ -362,6 +364,12 @@ export function createWorld(scene, renderer, camera) {
     fogDensity: scene.fog.density,
   });
 
+  // 湿地面的独立倒影 pass 使用图层 0（不含河面 / 自身 / 雨丝 / 雨夜挂件），
+  // 主相机同时渲染图层 0 与 1；河面只进主相机（图层 1），避免倒影 pass 里再触发一次河面倒影。
+  camera.layers.enable(1);
+  water.mesh.layers.set(1);
+  const wetGround = createWetGround(scene, renderer, camera);
+
   // ---- buildings & props ----
   const glowTex = makeGlowTexture();
   const poolTex = makePoolTexture();
@@ -374,14 +382,16 @@ export function createWorld(scene, renderer, camera) {
   const props = createProps(scene, assets, timeU);
   // 星河湾：南岸店铺、栈桥、摩天轮、可骑单车、新猫、隐形边界
   const district = createDistrict(scene, mats, assets);
+  // 灯影巷：晚风路西侧的新巷子街区（主巷 + 西巷 + 两条横巷围成一圈）
+  const alley = createAlley(scene, mats, assets);
   // 望江桥与城外野甸：拱桥、草甸、镜水塘、小村舍、木栈台、桥头桥尾的电动车
   const wilds = createWilds(scene, mats, assets);
   // 野甸里的小动物：白鹭、野鸭、野兔、松鼠、小鹿、蝴蝶、萤火虫、小飞鸟
   const wildlife = createWildlife(scene, { glowTex });
 
   const colliders = {
-    circles: [...props.colliders.circles, ...district.circles, ...wilds.circles],
-    boxes: [...props.colliders.boxes, ...buildings.boxes, ...district.boxes, ...wilds.boxes],
+    circles: [...props.colliders.circles, ...district.circles, ...alley.circles, ...wilds.circles],
+    boxes: [...props.colliders.boxes, ...buildings.boxes, ...district.boxes, ...alley.boxes, ...wilds.boxes],
     bounds: LAYOUT.bounds,
   };
 
@@ -398,6 +408,7 @@ export function createWorld(scene, renderer, camera) {
   return {
     sky,
     water,
+    wetGround,
     sun,
     hemi,
     fill,
@@ -408,6 +419,7 @@ export function createWorld(scene, renderer, camera) {
     lampLights: props.lampLights,
     bounds: LAYOUT.bounds,
     district,
+    alley,
     crowd,
     wilds,
     wildlife,
@@ -420,9 +432,11 @@ export function createWorld(scene, renderer, camera) {
       timeU.value = time;
       sky.update(time, cam);
       water.update(time);
+      wetGround.update(dt, time, weatherInfo);
       buildings.update(time, windU.value);
       props.update(time, dt, cam.position);
       district.update(time, dt);
+      alley.update(time, dt);
       wilds.update(time, dt);
       wildlife.update(time, dt, cam.position);
       // 天气（雨量、阵风）传给行人：下雨自动撑伞、雨里转伞、遛狗与跑步的人照常活动

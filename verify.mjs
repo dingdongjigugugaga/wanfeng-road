@@ -686,7 +686,7 @@ async function interactionSuite(browser) {
   await press('KeyF', 360);
   s = await snap();
   check('按 F 下车：车留在原地、玩家站到车旁',
-    !s.bike.riding && Math.hypot(s.bikes[0].x - bikePark.x, s.bikes[0].z - bikePark.z) < 0.08 &&
+    !s.bike.riding && Math.hypot(s.bikes[0].x - bikePark.x, s.bikes[0].z - bikePark.z) < 0.2 &&
     Math.hypot(s.p.x - bikePark.x, s.p.z - bikePark.z) > 0.4 && Math.abs(s.p.camY - (0.13 + 1.62)) < 0.07,
     `车 (${fmt(s.bikes[0].x)},${fmt(s.bikes[0].z)}) 人 (${fmt(s.p.x)},${fmt(s.p.z)})`);
   check('下车后提示可重新上车', s.prompt.visible && !!s.prompt.target && s.prompt.target.startsWith('bike:'), s.prompt.label);

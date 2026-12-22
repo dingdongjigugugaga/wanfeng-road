@@ -1969,6 +1969,8 @@ function frame() {
 
   update(dt);
   if (gradePass) gradePass.uniforms.uTime.value = state.elapsed;
+  // 湿地面倒影 pass（半分辨率、与河面反射错帧）：更新主相机矩阵后、进入后期之前渲染
+  if (world && world.wetGround) world.wetGround.beforeRender(scene, camera);
   renderer.info.reset();
   composer.render(dt);
 
@@ -2118,6 +2120,8 @@ async function boot() {
       zMax: Math.max(...SOUTH_SHOPS.map((s) => s.zNear)) + 0.1,
     },
   });
+  // 雨丝 / 雨点放进图层 1：只给主相机看，不进入湿地面的倒影 pass
+  weather.group.traverse((o) => o.layers.set(1));
   // 夜空与流星雨：在天气之后每帧叠加（深夜银河、月亮、流星、夜渔船、夜枭）
   nightsky = createNightSky(scene, {
     sky: world.sky,
@@ -2131,6 +2135,9 @@ async function boot() {
   });
   // 雨夜模式：WANFENG 灯箱 / 暖光晕 / 湿路倒影 / 黑色小货车 / 撑伞 POV / 雨滴涟漪
   rainNight = createRainNight(scene, renderer, camera, world);
+  // 雨夜挂件（灯箱、货车、地面光带、撑伞 POV）也不进湿地面倒影，避免"倒影里再倒影"
+  rainNight.group.traverse((o) => o.layers.set(1));
+  if (rainNight.umbrella) rainNight.umbrella.traverse((o) => o.layers.set(1));
   timer = new THREE.Timer();
   timer.connect(document);
 
@@ -2318,6 +2325,7 @@ async function boot() {
   onResize();
   state.elapsed = 0;
   update(0.016);
+  if (world.wetGround) world.wetGround.beforeRender(scene, camera);
   composer.render(0.016);
   hideEl(els.loading);
   attractTime = 0;

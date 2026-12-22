@@ -227,7 +227,7 @@ export function createPhoneMusic() {
     root.classList.remove('no-audio');
     const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : PHONE_TRACK.fallbackDuration;
     durEl.textContent = fmtTime(dur);
-    setNote(st.sourceKind === 'picked' ? '本地音频已载入 · 雨声还在' : '人大多数的时候都漫无目的地走');
+    setNote(st.sourceKind === 'picked' ? '本地音频已载入 · 雨声还在' : '人太多大部分是漫无目的的走');
     if (st.on) requestPlay();
   });
 

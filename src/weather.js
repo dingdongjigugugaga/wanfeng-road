@@ -210,8 +210,9 @@ void main() {
               * step(uBoxMin.z, wp.z) * step(wp.z, uBoxMax.z);
   vA = (1.0 - c) * (1.0 - c) * (1.0 - inBox);
   vec4 mv = viewMatrix * vec4(wp, 1.0);
-  float diameter = mix(0.05, 0.34, c) * aSize;
-  gl_PointSize = clamp(diameter * uScale / max(0.35, -mv.z), 1.0, 42.0);
+  // 雨点落地只剩针尖大小的一点水星，不再画夸张的大圆水花
+  float diameter = mix(0.004, 0.022, c) * aSize;
+  gl_PointSize = clamp(diameter * uScale / max(0.35, -mv.z), 1.0, 9.0);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -223,10 +224,11 @@ varying float vA;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   float d = length(q);
-  float ring = smoothstep(0.5, 0.82, d) * (1.0 - smoothstep(0.86, 1.0, d));
-  float a = ring * vA * uAlpha;
-  if (a < 0.004) discard;
-  gl_FragColor = vec4(0.72, 0.76, 0.9, a);
+  // 针尖水星：中心亮、边缘很快消失；真正的涟漪交给湿地面着色器
+  float core = 1.0 - smoothstep(0.0, 0.62, d);
+  float a = core * vA * uAlpha * 0.7;
+  if (a < 0.012) discard;
+  gl_FragColor = vec4(0.76, 0.82, 0.95, a);
 }
 `;
 

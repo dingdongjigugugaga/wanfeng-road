@@ -52,7 +52,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   check('雨夜里按 P 掏出手机并播放《东京不太热》', open1.phone.on && open1.phone.available && open1.phone.source === 'default' && open1.phone.playing, JSON.stringify({ src: open1.phone.source, playing: open1.phone.playing, t: open1.phone.currentTime }));
   check('耳机里的歌进度在走（时长约 3:45）', open1.phone.currentTime > 1.5 && open1.phone.duration > 220 && open1.phone.duration < 230, `t=${open1.phone.currentTime} dur=${open1.phone.duration}`);
   check('歌曲淡入到目标音量（约 0.55）', open1.phone.volume >= 0.45, `vol=${open1.phone.volume}`);
-  check('手机界面滑出 + 频谱动画激活 + 新文案', open1.show && open1.playingClass && open1.note === '人大多数的时候都漫无目的地走', open1.note);
+  check('手机界面滑出 + 频谱动画激活 + 新文案', open1.show && open1.playingClass && open1.note === '人太多大部分是漫无目的的走', open1.note);
   check('环境声仍在播放、耳机模式已生效', open1.audio.enabled && open1.audio.state === 'running' && open1.hpt > 0.9 && open1.hp > 0.75, `hp=${open1.hp.toFixed(2)} audio=${open1.audio.state}`);
   check('雨声层保留（没有被音乐顶掉）', open1.rainLayer > 0.15, `rainGain=${open1.rainLayer.toFixed(3)} windGain=${open1.windLayer.toFixed(3)}`);
   await page.screenshot({ path: path.join(outDir, 'phone-1-open.png') });
