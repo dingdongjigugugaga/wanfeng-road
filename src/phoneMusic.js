@@ -49,6 +49,7 @@ export function createPhoneMusic() {
     checking: false,
     available: false,
     sourceKind: 'none', // none | default | picked
+    missing: false,
     vol: 0,
     starting: false,
   };
@@ -62,9 +63,11 @@ export function createPhoneMusic() {
 
   function markMissing() {
     st.available = false;
+    st.missing = true;
     root.classList.add('no-audio');
     root.classList.remove('playing');
-    setNote('手机里还没有这首歌的音频文件 · 点下面从本机选一个', true);
+    // 行走时鼠标被指针锁定、点不到按钮，所以给一个键盘入口（Enter）来打开文件选择器
+    setNote('手机里还没有这首歌的音频文件 · 按 Enter 或点下面从本机选一个', true);
   }
 
   // 线上未部署音频时：用户从本机选过一次后，把音频 Blob 记在浏览器 IndexedDB 里（只留在本机浏览器，不上传），
@@ -121,6 +124,7 @@ export function createPhoneMusic() {
     objectUrl = URL.createObjectURL(blob);
     st.sourceKind = 'picked';
     st.available = false;
+    st.missing = false;
     st.fileName = name || '';
     root.classList.remove('no-audio');
     setNote('正在读取本地音频…');
@@ -151,6 +155,7 @@ export function createPhoneMusic() {
   function attachDefault() {
     st.sourceKind = 'default';
     st.available = false;
+    st.missing = false;
     root.classList.remove('no-audio');
     audio.src = PHONE_TRACK.src;
     setNote('正在连接耳机…');
@@ -217,7 +222,16 @@ export function createPhoneMusic() {
   });
   audio.addEventListener('pause', () => root.classList.remove('playing'));
 
-  // 手机屏幕上的「从本机选择音频」按钮（仅线上未部署音频时出现）
+  function canPickFile() {
+    return !!(st.on && st.missing && pickBtn && fileInput);
+  }
+  function pickFile() {
+    if (!canPickFile()) return false;
+    fileInput.click();
+    return true;
+  }
+
+  // 手机屏幕上的「从本机选择音频」按钮（仅未载入音频时出现）
   if (pickBtn && fileInput) {
     pickBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -299,6 +313,7 @@ export function createPhoneMusic() {
       open: st.on,
       muted: st.muted,
       available: st.available,
+      missing: st.missing,
       source: st.sourceKind,
       playing: !audio.paused && st.vol > 0.02,
       volume: Math.round(st.vol * 1000) / 1000,
@@ -308,5 +323,5 @@ export function createPhoneMusic() {
     };
   }
 
-  return { open, close, toggle, setMuted, update, info, audioEl: audio };
+  return { open, close, toggle, setMuted, update, info, canPickFile, pickFile, audioEl: audio };
 }

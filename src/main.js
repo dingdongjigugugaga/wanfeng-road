@@ -1142,7 +1142,7 @@ function setPhoneMusic(on, { silent = false } = {}) {
       phoneMusic.setMuted(false);
       phoneMusic.open();
     }
-    if (!silent) showToast({ label: '耳机已连接', sub: '《东京不太热》— 封茗囧菌 · 雨声会一直陪着你' });
+    if (!silent) showToast({ label: '雨夜 · 手机听歌', sub: '《东京不太热》— 封茗囧菌 · 雨声会一直陪着你' });
   } else {
     state.phoneOpen = false;
     if (phoneMusic) phoneMusic.close();
@@ -1317,6 +1317,16 @@ function onKeyDown(e) {
     if (state.mode === 'walk' || state.mode === 'auto') {
       if (!state.rainNightOn) showToast({ label: '雨夜才听歌', sub: '先按 N 进入雨夜模式，再按 P 掏出手机戴上耳机' });
       else setPhoneMusic(!state.phoneOpen);
+      e.preventDefault?.();
+    }
+    return;
+  }
+  // 线上未部署歌曲音频时：鼠标被指针锁定后点不到手机上的按钮，按 Enter 在用户手势里打开文件选择器
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    const tag = e.target && e.target.tagName;
+    if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if ((state.mode === 'walk' || state.mode === 'auto') && state.rainNightOn && phoneMusic && phoneMusic.canPickFile()) {
+      phoneMusic.pickFile();
       e.preventDefault?.();
     }
     return;
