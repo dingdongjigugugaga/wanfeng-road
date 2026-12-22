@@ -65,18 +65,28 @@ uniform float uTime;
 uniform vec3 uBase;
 uniform vec2 uSlant;
 uniform float uHeight;
+uniform vec3 uBoxMin;
+uniform vec3 uBoxMax;
 varying float vFade;
+float boxHit(vec3 p) {
+  return step(uBoxMin.x, p.x) * step(p.x, uBoxMax.x)
+       * step(uBoxMin.y, p.y) * step(p.y, uBoxMax.y)
+       * step(uBoxMin.z, p.z) * step(p.z, uBoxMax.z);
+}
+vec3 dropPos(float y) {
+  return vec3(uBase.x + aOff.x + uSlant.x * y, uBase.y + y, uBase.z + aOff.y + uSlant.y * y);
+}
 void main() {
   float cyc = fract(aSeed - uTime * aSpeed / uHeight);
-  float y = cyc * uHeight - aEnd * aLen;
-  vec3 wp = vec3(
-    uBase.x + aOff.x + uSlant.x * y,
-    uBase.y + y,
-    uBase.z + aOff.y + uSlant.y * y
-  );
+  float y0 = cyc * uHeight;       // 雨滴头
+  float y1 = y0 - aLen;           // 雨滴尾
+  float y = y0 - aEnd * aLen;
+  vec3 wp = dropPos(y);
+  // 只要雨滴有一段落在小店室内体积里，整条都不画（避免半截雨丝穿过天花板 / 墙）
+  float inBox = min(1.0, boxHit(dropPos(y0)) + boxHit(dropPos(y0 - 0.5 * aLen)) + boxHit(dropPos(y1)));
   float edge = 1.0 - smoothstep(12.0, ${DROP_HEIGHT.toFixed(1)}, length(aOff));
   float top = smoothstep(${DROP_HEIGHT.toFixed(1)}, ${(DROP_HEIGHT - 1.6).toFixed(1)}, y + aLen * aEnd);
-  vFade = edge * top;
+  vFade = edge * top * (1.0 - inBox);
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   gl_Position.z -= 1e-4 * gl_Position.w; // 稍微前移深度，避免与半透明雨棚 z-fighting
 }
@@ -91,7 +101,7 @@ void main() {
 }
 `;
 
-function createDrops() {
+function createDrops(boxMin, boxMax) {
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(DROPS * 2 * 3);
   const end = new Float32Array(DROPS * 2);
@@ -133,6 +143,8 @@ function createDrops() {
       uSlant: { value: new THREE.Vector2() },
       uHeight: { value: DROP_HEIGHT },
       uOpacity: { value: 0 },
+      uBoxMin: { value: boxMin },
+      uBoxMax: { value: boxMax },
     },
     vertexShader: DROP_VERT,
     fragmentShader: DROP_FRAG,
@@ -157,11 +169,20 @@ attribute float aRate;
 attribute float aSize;
 uniform float uTime;
 uniform float uScale;
+uniform vec2 uBase;
+uniform vec3 uBoxMin;
+uniform vec3 uBoxMax;
 varying float vA;
 void main() {
   float c = fract(uTime * aRate + aPhase);
-  vA = (1.0 - c) * (1.0 - c);
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  // position 的 x/z 是相对相机的偏移，y 已是地表高度；补上相机位置得到世界坐标
+  vec3 wp = vec3(position.x + uBase.x, position.y, position.z + uBase.y);
+  // 小店室内体积里不绽放水花
+  float inBox = step(uBoxMin.x, wp.x) * step(wp.x, uBoxMax.x)
+              * step(uBoxMin.y, wp.y) * step(wp.y, uBoxMax.y)
+              * step(uBoxMin.z, wp.z) * step(wp.z, uBoxMax.z);
+  vA = (1.0 - c) * (1.0 - c) * (1.0 - inBox);
+  vec4 mv = viewMatrix * vec4(wp, 1.0);
   float diameter = mix(0.05, 0.34, c) * aSize;
   gl_PointSize = clamp(diameter * uScale / max(0.35, -mv.z), 1.0, 42.0);
   gl_Position = projectionMatrix * mv;
@@ -182,7 +203,7 @@ void main() {
 }
 `;
 
-function createSplashes(groundY, pixelHeight) {
+function createSplashes(groundY, pixelHeight, boxMin, boxMax) {
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(SPLASHES * 3);
   const phase = new Float32Array(SPLASHES);
@@ -210,6 +231,9 @@ function createSplashes(groundY, pixelHeight) {
       uTime: { value: 0 },
       uScale: { value: pixelHeight * 0.78 },
       uAlpha: { value: 0 },
+      uBase: { value: new THREE.Vector2() },
+      uBoxMin: { value: boxMin },
+      uBoxMax: { value: boxMax },
     },
     vertexShader: SPLASH_VERT,
     fragmentShader: SPLASH_FRAG,
@@ -239,13 +263,21 @@ function createSplashes(groundY, pixelHeight) {
 /* 天气主体                                                            */
 /* ------------------------------------------------------------------ */
 
-export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, audio, pixelHeight, windU }) {
+export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, audio, pixelHeight, windU, indoorAt, indoorBox }) {
   const group = new THREE.Group();
   group.name = 'weather';
   scene.add(group);
 
-  const drops = createDrops();
-  const splashes = createSplashes(groundY, pixelHeight || window.innerHeight);
+  // 室内体积（四间相连小店）：雨丝 / 水花落进来就不画；没有传入时用一个空盒子
+  const boxMin = new THREE.Vector3(1e6, 1e6, 1e6);
+  const boxMax = new THREE.Vector3(-1e6, -1e6, -1e6);
+  if (indoorBox) {
+    boxMin.set(indoorBox.xMin, -1000, indoorBox.zMin);
+    boxMax.set(indoorBox.xMax, indoorBox.yMax, indoorBox.zMax);
+  }
+
+  const drops = createDrops(boxMin, boxMax);
+  const splashes = createSplashes(groundY, pixelHeight || window.innerHeight, boxMin, boxMax);
   group.add(drops, splashes.points);
 
   // 环境基线（天气只在基线上做偏移，保证晴朗时和原来完全一致）
@@ -262,6 +294,8 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
   const wind = windU || { value: 1 };
 
   const cur = { rain: 0, wind: MODES.clear.wind, cloud: MODES.clear.cloud, dim: 0 };
+  let indoor = 0; // 室内程度 0..1：走进小店 / 摩天轮吊舱时把雨声变闷、吊舱里收起雨丝
+  const lastCam = { x: 0, z: 0 }; // 给调试用的相机平面位置（水花世界坐标 = 偏移 + 相机）
   const state = {
     auto: true,
     modeKey: 'clear',
@@ -318,6 +352,18 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     const w = cur.wind;
     const dim = cur.dim;
 
+    // —— 室内：走进小店 / 摩天轮吊舱算「在屋里」，雨声变闷；约 0.3 秒淡入 ——
+    const wantIndoor = indoorAt && indoorAt(camPos.x, camPos.y, camPos.z) ? 1 : 0;
+    indoor += (wantIndoor - indoor) * (1 - Math.exp(-dt * 7));
+    if (indoor < 0.002) indoor = 0;
+    // 小店里靠 shader 的室内体积裁剪：屋里的雨滴不画，门外 / 窗外的雨照样看得见；
+    // 摩天轮吊舱这类没有固定体积的「全封闭」位置，整片雨丝与水花直接淡出
+    const inShopBox = indoorBox &&
+      camPos.x > indoorBox.xMin && camPos.x < indoorBox.xMax &&
+      camPos.z > indoorBox.zMin && camPos.z < indoorBox.zMax &&
+      camPos.y < indoorBox.yMax;
+    const open = 1 - (inShopBox ? 0 : indoor);
+
     // —— 风：树叶 / 芦苇 / 灯笼的共享摆幅 ——
     wind.value = 1 + (w - MODES.clear.wind) * 1.25;
 
@@ -348,26 +394,30 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     if (hemi) hemi.intensity = baseHemi * (1 - dim * 0.42);
     scene.environmentIntensity = baseEnv * (1 - dim * 0.55);
 
-    // —— 雨丝 ——
-    drops.visible = r > 0.015;
+    // —— 雨丝（室内收起）——
+    const rOut = r * open;
+    drops.visible = rOut > 0.015;
     if (drops.visible) {
       const du = drops.material.uniforms;
       du.uTime.value = t;
       du.uBase.value.set(camPos.x, camPos.y - 1.55, camPos.z);
       du.uSlant.value.set(SLANT_DIR.x * w * 0.5, SLANT_DIR.y * w * 0.5);
-      du.uOpacity.value = 0.12 + r * 0.24;
-      const shown = Math.round(DROPS * (0.22 + 0.78 * r));
+      du.uOpacity.value = (0.12 + r * 0.24) * open;
+      const shown = Math.round(DROPS * (0.22 + 0.78 * rOut));
       drops.geometry.setDrawRange(0, shown * 2);
     }
 
-    // —— 地面水花 ——
-    splashes.points.visible = r > 0.05;
+    // —— 地面水花（室内收起）——
+    splashes.points.visible = rOut > 0.05;
     if (splashes.points.visible) {
       const su = splashes.points.material.uniforms;
       su.uTime.value = t;
-      su.uAlpha.value = 0.14 + r * 0.5;
+      su.uAlpha.value = (0.14 + r * 0.5) * open;
+      su.uBase.value.set(camPos.x, camPos.z);
       splashes.update(camPos.x, camPos.z, groundY, r);
     }
+    lastCam.x = camPos.x;
+    lastCam.z = camPos.z;
 
     // —— 雷与闪电 ——
     if (r > 0.5) {
@@ -387,8 +437,45 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     }
     state.flash = Math.max(0, state.flash - dt * 2.6);
 
-    // —— 声音 ——
-    if (audio && audio.setWeather) audio.setWeather(r, w);
+    // —— 声音（室内雨声变闷变小）——
+    if (audio && audio.setWeather) audio.setWeather(r, w, indoor);
+  }
+
+  /** 调试：当前这一帧有多少雨滴 / 水花落在室内体积里（这些会被 shader 裁掉、不画）。 */
+  function rainInBox() {
+    const out = { rainInside: 0, splashInside: 0 };
+    if (!indoorBox) return out;
+    const min = { x: boxMin.x, y: boxMin.y, z: boxMin.z };
+    const max = { x: boxMax.x, y: boxMax.y, z: boxMax.z };
+    const du = drops.material.uniforms;
+    const geo = drops.geometry;
+    const aOff = geo.getAttribute('aOff');
+    const aSeed = geo.getAttribute('aSeed');
+    const aSpeed = geo.getAttribute('aSpeed');
+    const t = du.uTime.value;
+    const bx = du.uBase.value.x, by = du.uBase.value.y, bz = du.uBase.value.z;
+    const sx = du.uSlant.value.x, sz = du.uSlant.value.y;
+    const n = drops.visible ? Math.floor((geo.drawRange.count || 0) / 2) : 0;
+    let cnt = 0;
+    for (let i = 0; i < n; i++) {
+      const cyc = (((aSeed.getX(i) - (t * aSpeed.getX(i)) / DROP_HEIGHT) % 1) + 1) % 1;
+      const y = cyc * DROP_HEIGHT;
+      const wx = bx + aOff.getX(i) + sx * y;
+      const wy = by + y;
+      const wz = bz + aOff.getY(i) + sz * y;
+      if (wx > min.x && wx < max.x && wy > min.y && wy < max.y && wz > min.z && wz < max.z) cnt++;
+    }
+    out.rainInside = cnt;
+    if (splashes.points.visible) {
+      const sp = splashes.points.geometry.getAttribute('position');
+      let sc = 0;
+      for (let i = 0; i < SPLASHES; i++) {
+        const x = lastCam.x + sp.getX(i), y = sp.getY(i), z = lastCam.z + sp.getZ(i);
+        if (x > min.x && x < max.x && y > min.y && y < max.y && z > min.z && z < max.z) sc++;
+      }
+      out.splashInside = sc;
+    }
+    return out;
   }
 
   return {
@@ -398,9 +485,10 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     label: () => (MODES[state.modeKey] || MODES.clear).label,
     setMode,
     cycle,
-    info() {
+    rainInBox,
+    info(debug = false) {
       const dr = drops.geometry.drawRange;
-      return {
+      const o = {
         mode: state.auto ? 'auto' : state.modeKey,
         label: (MODES[state.modeKey] || MODES.clear).label,
         rain: Math.round(cur.rain * 1000) / 1000,
@@ -408,7 +496,14 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
         flash: Math.round(state.flash * 1000) / 1000,
         drops: drops.visible ? Math.round((dr.count || 0) / 2) : 0,
         splashes: splashes.points.visible ? SPLASHES : 0,
+        indoor: Math.round(indoor * 100) / 100,
       };
+      if (debug) {
+        const b = rainInBox();
+        o.rainInside = b.rainInside;
+        o.splashInside = b.splashInside;
+      }
+      return o;
     },
     update,
   };

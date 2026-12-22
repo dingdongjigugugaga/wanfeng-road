@@ -37,6 +37,9 @@ export class Ambience {
     this.rainHissGain = null;
     this.rainLevel = 0;
     this.rainTarget = 0;
+    this.indoorLevel = 0; // 室内程度：雨声变闷变小（屋顶雨声）
+    this.indoorTarget = 0;
+    this._rainPatFilter = null;
     this.windLevel = 0;
     this.windTarget = 0;
     this.nextThunder = 0;
@@ -222,6 +225,7 @@ export class Ambience {
     rainPatFilter.type = 'bandpass';
     rainPatFilter.frequency.value = 2600;
     rainPatFilter.Q.value = 0.42;
+    this._rainPatFilter = rainPatFilter;
     const rainPatGain = ctx.createGain();
     rainPatGain.gain.value = 0.8;
     rainPat.connect(rainPatFilter).connect(rainPatGain).connect(this.rainGain);
@@ -477,14 +481,20 @@ export class Ambience {
     // weather: ease rain / wind gains toward their targets
     this.rainLevel += (this.rainTarget - this.rainLevel) * 0.02;
     this.windLevel += (this.windTarget - this.windLevel) * 0.02;
+    this.indoorLevel += (this.indoorTarget - this.indoorLevel) * 0.02;
+    const ind = this.indoorLevel;
     if (this.rainGain) {
-      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.34, now, 0.4);
+      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.34 * (1 - ind * 0.34), now, 0.4);
+    }
+    if (this._rainPatFilter) {
+      // 屋里：清脆的雨点声闷成一层的屋顶鼓点
+      this._rainPatFilter.frequency.setTargetAtTime(2600 - ind * 1750, now, 0.5);
     }
     if (this.windGain && this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9) * (1 - ind * 0.5), now, 0.6);
     }
     if (this._breezeGain && this._breezeBase !== undefined) {
-      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 2.6), now, 0.6);
+      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 2.6) * (1 - ind * 0.5), now, 0.6);
     }
     // 夜色：人声铺底与风铃退后半步，河水声更清、风更低——安静带一点孤独
     this.nightLevel += (this.nightTarget - this.nightLevel) * 0.015;
@@ -499,7 +509,7 @@ export class Ambience {
       this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35), now, 1.2);
     }
     if (this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9) * (1 - nl * 0.22), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9) * (1 - nl * 0.22) * (1 - ind * 0.5), now, 0.6);
     }
     // 夜枭：深夜偶尔一声远远的「呜——呜」
     if (nl > 0.45 && now > this.nextOwlTime) {
@@ -610,11 +620,12 @@ export class Ambience {
 
   /**
    * 天气音效：由 weather.js 每帧调用。
-   * rain 0..1 控制雨床，wind 0..1 抬高风与穿树叶的沙沙声。
+   * rain 0..1 控制雨床，wind 0..1 抬高风与穿树叶的沙沙声，indoor 0..1 让屋里雨声变闷变小。
    */
-  setWeather(rain, wind) {
+  setWeather(rain, wind, indoor = 0) {
     this.rainTarget = rain;
     this.windTarget = wind;
+    this.indoorTarget = indoor;
   }
 
   /** 远处滚过的雷：低频隆隆 + 一点房闪，strength 0..1。 */

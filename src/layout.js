@@ -186,6 +186,15 @@ export const SOUTH_SHOPS = [
   { id: 'record', zNear: -194.5, zFar: -208.5, doorZ: -201.5 },
 ];
 
+/** 点是否在可进入小店的室内（用来在屋里收起雨丝与水花；店内天花板高 3.55）。 */
+export function insideShop(x, y, z) {
+  if (x > -10.18 || x < -21.3 || y > 3.5) return false;
+  for (const s of SOUTH_SHOPS) {
+    if (z > s.zFar + 0.25 && z < s.zNear - 0.25) return true;
+  }
+  return false;
+}
+
 /**
  * 可行走地表高度：车道 0.012，步道 / 人行道 / 栈桥 / 店内地板 0.13，路口横街 0.012，
  * 望江桥 0.06，对岸野甸随地形起伏（wildHeight）。

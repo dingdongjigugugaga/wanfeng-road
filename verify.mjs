@@ -391,6 +391,19 @@ async function desktopSuite(browser) {
   check('暴雨：雨强拉满、雨丝与地面水花出现、不拖帧',
     wStorm.w.rain > 0.8 && wStorm.w.drops > 800 && wStorm.w.splashes > 0 && wStorm.fps >= 40,
     `rain=${wStorm.w.rain} drops=${wStorm.w.drops} splashes=${wStorm.w.splashes} ${wStorm.fps} fps, tris=${wStorm.info.triangles}`);
+  // 室内避雨：走进星河杂货铺，雨声变闷、店内的雨滴 / 水花被室内体积裁掉（门外 / 窗外仍有雨）
+  await page.evaluate(() => window.__WANFENG__.teleport(-15.5, -155.5, Math.PI / 2, 0.02));
+  const inShop = await page.waitForFunction(
+    () => { const w = window.__WANFENG__.weather; return w.indoor > 0.9 && w.rainInside > 0 && w.splashInside > 0 && w.drops > 0; },
+    null, { timeout: 6000 },
+  ).then(() => true).catch(() => false);
+  check('室内避雨：商店里的雨滴与水花被裁掉、门外仍在下雨', inShop, JSON.stringify(await page.evaluate(() => window.__WANFENG__.weather)));
+  await page.evaluate(() => window.__WANFENG__.teleport(-8.6, -155.5, Math.PI / 2, 0.02));
+  const outShop = await page.waitForFunction(
+    () => { const w = window.__WANFENG__.weather; return w.indoor < 0.05 && w.drops > 800 && w.splashes > 0 && w.rainInside > 0; },
+    null, { timeout: 6000 },
+  ).then(() => true).catch(() => false);
+  check('走出商店：室外雨丝与水花齐全、屋里的雨仍被裁掉', outShop, JSON.stringify(await page.evaluate(() => window.__WANFENG__.weather)));
   const gotFlash = await page.waitForFunction(() => window.__WANFENG__.weather.flash > 0, null, { timeout: 30000 }).then(() => true).catch(() => false);
   check('暴雨有雷：10~30 秒内出现闪电亮帧', gotFlash);
 

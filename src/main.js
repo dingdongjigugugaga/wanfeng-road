@@ -10,7 +10,7 @@ import { createWorld } from './world.js';
 import { Ambience } from './audio.js';
 import { createWeather } from './weather.js';
 import { createNightSky } from './nightsky.js';
-import { LAYOUT, AUTO_STROLL_POINTS, zoneAt, groundHeight } from './layout.js';
+import { LAYOUT, AUTO_STROLL_POINTS, zoneAt, groundHeight, insideShop, SOUTH_SHOPS } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1930,6 +1930,16 @@ async function boot() {
     audio,
     pixelHeight: Math.round(window.innerHeight * pr),
     windU: world.windU,
+    // 室内避雨：四间可进入小店与摩天轮吊舱里不落雨
+    indoorAt: (x, y, z) => Boolean(state.ride) || insideShop(x, y, z),
+    // 四间小店连成一整排，合成一个室内体积给雨丝 / 水花做裁剪
+    indoorBox: {
+      xMin: -21.3,
+      xMax: -10.2,
+      yMax: 3.55,
+      zMin: Math.min(...SOUTH_SHOPS.map((s) => s.zFar)) - 0.1,
+      zMax: Math.max(...SOUTH_SHOPS.map((s) => s.zNear)) + 0.1,
+    },
   });
   // 夜空与流星雨：在天气之后每帧叠加（深夜银河、月亮、流星、夜渔船、夜枭）
   nightsky = createNightSky(scene, {
@@ -2011,11 +2021,11 @@ async function boot() {
       return w ? w.info : null;
     },
     get weather() {
-      return weather ? weather.info() : null;
+      return weather ? weather.info(true) : null;
     },
     setWeather(mode) {
       if (weather) weather.setMode(mode);
-      return weather ? weather.info() : null;
+      return weather ? weather.info(true) : null;
     },
     get night() {
       return nightsky ? nightsky.info() : null;
