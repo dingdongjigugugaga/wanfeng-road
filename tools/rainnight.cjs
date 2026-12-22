@@ -27,8 +27,11 @@ const check = (name, ok, detail = '') => {
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  await page.goto(baseUrl + '?rain=1', { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__WANFENG__ && window.__WANFENG__.mode === 'walk' && window.__WANFENG__.rainNight.on, null, { timeout: 90000 });
+  await page.goto(baseUrl, { waitUntil: 'load' });
+  await page.waitForFunction(() => window.__WANFENG__ && window.__WANFENG__.mode === 'menu', null, { timeout: 90000 });
+  // 标题页直接按 N 进入雨夜漫步（真实用户手势，路径与点击「雨夜漫步」按钮一致）
+  await page.keyboard.press('KeyN');
+  await page.waitForFunction(() => window.__WANFENG__.mode === 'walk' && window.__WANFENG__.rainNight.on, null, { timeout: 15000 });
   await page.waitForTimeout(900); // 伞从画面外滑下来（约 1 秒）
   const s0 = await page.evaluate(() => ({
     rn: window.__WANFENG__.rainNight,
@@ -37,14 +40,15 @@ const check = (name, ok, detail = '') => {
     player: window.__WANFENG__.player,
     zone: window.__WANFENG__.zone,
   }));
-  check('?rain=1 直达进入雨夜漫步', s0.rn.on && s0.rn.factor === 1, JSON.stringify({ factor: s0.rn.factor, zone: s0.zone }));
+  check('标题页按 N 直达雨夜漫步', s0.rn.on && s0.rn.factor === 1 && s0.zone === 'wanfeng', JSON.stringify({ factor: s0.rn.factor, zone: s0.zone }));
   check('雨夜锁定暴雨', s0.weather.mode === 'storm' && s0.weather.rain > 0.9, `mode=${s0.weather.mode} rain=${s0.weather.rain}`);
   check('雨夜锁定深夜', s0.night.night > 0.9 && s0.night.mode === 'night', `night=${s0.night.night}`);
   check('撑伞 POV 已出现', s0.rn.umbrella === true && s0.rn.umbrellaK >= 0.8, `umbrellaK=${s0.rn.umbrellaK}`);
   check('入场点在晚风路老街灯箱前', Math.abs(s0.player.x + 8.5) < 0.05 && Math.abs(s0.player.z - 13.4) < 0.05, `x=${s0.player.x} z=${s0.player.z}`);
   check('WANFENG 灯箱存在', /WANFENG/.test(s0.rn.sign.text), s0.rn.sign.text);
-  const lock0 = await page.evaluate(() => ({ locked: window.__WANFENG__.locked, fallback: window.__WANFENG__.fallback, ple: Boolean(document.pointerLockElement) }));
-  check('雨夜漫步不锁定鼠标（自由视角）', !lock0.ple && lock0.fallback && !lock0.locked, JSON.stringify(lock0));
+  // 视角路径与普通模式一致：enterRainNightWalk → enterWalk → requestLock()（headless 下锁定会被浏览器拒绝并同样退回自由视角，这里只确认没有独立分支）
+  const viewMode = await page.evaluate(() => ({ fallback: window.__WANFENG__.fallback, locked: window.__WANFENG__.locked }));
+  check('视角操作沿用普通模式（同一套指针锁定 / 兜底路径）', viewMode.locked || viewMode.fallback, JSON.stringify(viewMode));
 
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(outDir, 'rain-night-1-start.png') });

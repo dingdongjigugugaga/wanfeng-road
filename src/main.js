@@ -1093,7 +1093,7 @@ function onPointerLockError() {
 /* mode transitions                                                    */
 /* ------------------------------------------------------------------ */
 
-function enterWalk({ fresh = false, autoFirst = false, fromAuto = false, lock = true } = {}) {
+function enterWalk({ fresh = false, autoFirst = false, fromAuto = false } = {}) {
   if (fresh) resetPlayer();
   hideEl(els.menu);
   hideEl(els.pause);
@@ -1105,8 +1105,7 @@ function enterWalk({ fresh = false, autoFirst = false, fromAuto = false, lock = 
   updateProgress();
   if (state.soundOn) audio.enable().then(() => syncSoundUI());
   else syncSoundUI();
-  // 雨夜漫步默认不锁鼠标：自由视角（鼠标靠边转向 / 按住左键拖动环视），避免一进来就被锁住光标
-  if (lock && !isCoarse) requestLock();
+  if (!isCoarse) requestLock();
   else setFallbackDrag();
 }
 
@@ -1121,7 +1120,7 @@ function enterRainNightWalk() {
   state.stepAccum = 0;
   state.zoneId = '';
   applyRainNightMode(true, { silent: true, snap: true });
-  enterWalk({ fresh: false, autoFirst: false, lock: false });
+  enterWalk({ fresh: false, autoFirst: false });
   showToast({ label: '雨夜 · 晚风商店 24H', sub: '撑伞往前走，看灯箱、湿路倒影和经过的小货车' });
 }
 
@@ -1203,7 +1202,7 @@ function resumeFromPause() {
     setMode('walk');
     updateZone(true);
     if (state.soundOn) audio.enable().then(() => syncSoundUI());
-    if (!isCoarse && !state.rainNightOn) requestLock();
+    if (!isCoarse) requestLock();
     else setFallbackDrag();
   }
 }
@@ -1238,8 +1237,7 @@ function takeoverWalk() {
   setMode('walk');
   state.zoneId = '';
   updateZone(true);
-  // 雨夜模式默认保持自由视角；普通模式仍按原逻辑锁定鼠标
-  if (!isCoarse && !state.rainNightOn) requestLock();
+  if (!isCoarse) requestLock();
   else setFallbackDrag();
 }
 
@@ -1261,7 +1259,11 @@ function onKeyDown(e) {
     return;
   }
   if (e.code === 'KeyN') {
-    if (state.mode === 'walk' || state.mode === 'auto') {
+    if (state.mode === 'menu') {
+      // 标题页直接按 N：和点「雨夜漫步」一样，进入雨夜漫步（同样是真实的用户手势，可正常锁定鼠标）
+      enterRainNightWalk();
+      e.preventDefault?.();
+    } else if (state.mode === 'walk' || state.mode === 'auto') {
       applyRainNightMode(!state.rainNightOn);
       e.preventDefault?.();
     }
@@ -2249,10 +2251,6 @@ async function boot() {
   attractTime = 0;
   setMode('menu');
   showEl(els.menu);
-  // 直达链接：index.html?rain=1 或 #rain 直接进入雨夜漫步（方便分享 / 演示）
-  if (/(?:\?|&)rain=1\b/.test(window.location.search) || window.location.hash === '#rain') {
-    setTimeout(() => enterRainNightWalk(), 260);
-  }
   requestAnimationFrame(frame);
 }
 
