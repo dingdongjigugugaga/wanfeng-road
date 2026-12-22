@@ -414,7 +414,7 @@ export function createWorld(scene, renderer, camera) {
     bikes,
     cats: [...props.cats, ...district.cats],
     interactables: [...props.interactables, ...district.interactables],
-    update(dt, time, timeSinceStart, cam) {
+    update(dt, time, timeSinceStart, cam, weatherInfo = null) {
       timeU.value = time;
       sky.update(time, cam);
       water.update(time);
@@ -423,7 +423,8 @@ export function createWorld(scene, renderer, camera) {
       district.update(time, dt);
       wilds.update(time, dt);
       wildlife.update(time, dt, cam.position);
-      crowd.update(dt, time, cam.position);
+      // 天气（雨量、阵风）传给行人：下雨自动撑伞、雨里转伞、遛狗与跑步的人照常活动
+      crowd.update(dt, time, cam.position, weatherInfo);
       // follow the player with the shadow frustum
       const tx = Math.round(cam.position.x * 2) / 2;
       const tz = Math.round((cam.position.z - 7) * 2) / 2;

@@ -1819,7 +1819,7 @@ function update(dt) {
 
   updateCats(dt);
   updateHearts(dt);
-  world.update(dt, t, t, camera);
+  world.update(dt, t, t, camera, weather ? weather.info() : null);
   if (weather) {
     weather.update(dt, t, camera.position);
     if (gradePass) gradePass.uniforms.uFlash.value = weather.flash();

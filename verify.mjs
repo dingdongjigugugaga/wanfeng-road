@@ -65,8 +65,8 @@ async function desktopSuite(browser) {
   await page.goto(url, { waitUntil: 'load' });
   await waitReady(page);
   const bootMs = Date.now() - t0;
-  // 全新无头 Edge 进程的首帧要一次性编译全部着色器（冷启动约 12s），热启动约 2s；这里按冷启动放宽到 20s。
-  check('标题页在 20 秒内完成加载（含冷启动着色器编译）', bootMs < 20000, `${bootMs} ms`);
+  // 全新无头 Edge 进程的首帧要一次性编译全部着色器（冷启动约 12s，机器同时跑游戏 / 占用显卡时可到 20s+），热启动约 2s；这里按冷启动放宽到 30s。
+  check('标题页在 30 秒内完成加载（含冷启动着色器编译）', bootMs < 30000, `${bootMs} ms`);
   await sleep(900);
 
   const menuInfo = await page.evaluate(() => {

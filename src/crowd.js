@@ -31,6 +31,12 @@ const PANTS = ['#2f3448', '#3a3e52', '#4a3a34', '#2a2a32', '#594a3d', '#3c4955',
 const SHOES = ['#e8e2da', '#1c1a20', '#5a3c2c', '#8a2f2f', '#3a3a44', '#c9b8a0', '#2f4a5a'];
 const BAGS = ['#6b3f2a', '#2f4a5a', '#b88a4a', '#7a2f3a', '#3d5a3a', '#d9c6a8'];
 const HATS = ['#c9b48a', '#3a4a5a', '#7a3a34', '#e6d7c4', '#2f3b3a', '#b88a4a'];
+// 行人雨伞的伞面配色：深蓝 / 黑 / 酒红 / 米白 / 墨绿 / 芥末黄 / 透明灰 / 雾粉 / 天蓝……
+const UMBRELLAS = [
+  '#1c2740', '#101218', '#7a2f3a', '#c9b48a', '#2f5d62', '#d9a441', '#d8e1e8',
+  '#6e4766', '#3f4658', '#b5483a', '#4f7f5a', '#dfb7c2', '#ece8df', '#355c8a',
+  '#6d4c41', '#e07a5f', '#24384a', '#f0e6d2', '#7f8fa6', '#8c2f39',
+];
 
 /* ------------------------------------------------------------------ */
 /* geometry helpers                                                    */
@@ -129,6 +135,98 @@ function buildGeometry() {
   const phone = new THREE.BoxGeometry(0.075, 0.142, 0.012);
 
   return { torso, skirt, head, hair, hairExtra, hat, armUpper, armLower, hand, legUpper, legLower, shoe, bag, rod, line, phone };
+}
+
+/** 行人雨伞：伞面（浅锥形、12 片分片明暗，随实例颜色换色）+ 伞杆/伞尖/握把（细圆柱）。 */
+function buildUmbrellaGeometry() {
+  const canopy = new THREE.ConeGeometry(0.58, 0.24, 12, 2, true);
+  canopy.translate(0, 1.05, 0); // 伞沿 y≈0.93，伞顶 y≈1.17（单位：握把在原点，举在胸前时伞面高过头顶）
+
+  const shaft = new THREE.CylinderGeometry(0.008, 0.008, 1.09, 5);
+  shaft.translate(0, 0.56, 0);
+  const ferrule = new THREE.ConeGeometry(0.016, 0.1, 6);
+  ferrule.translate(0, 1.195, 0);
+  const grip = new THREE.CylinderGeometry(0.02, 0.02, 0.13, 6);
+  grip.translate(0, 0.02, 0);
+  return { canopy, shaft: mergeParts([shaft, ferrule, grip]) };
+}
+
+/** 小狗（柯基 / 柴犬体型）：一个 group + 四条可摆动的腿 + 会摇的尾巴 + 可低头的脑袋。 */
+function buildDog(def) {
+  const g = new THREE.Group();
+  g.name = 'crowd-dog';
+  const matBody = new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.88, metalness: 0 });
+  const matAccent = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.8, metalness: 0 });
+  const matDark = new THREE.MeshStandardMaterial({ color: '#17151a', roughness: 0.55, metalness: 0.1 });
+  const matCollar = new THREE.MeshStandardMaterial({ color: def.collar || '#b5483a', roughness: 0.6, metalness: 0.1 });
+
+  const bodyGeo = capsule(0.46, 0.105, 8);
+  bodyGeo.rotateX(Math.PI / 2);
+  const body = new THREE.Mesh(bodyGeo, matBody);
+  body.position.set(0, 0.36, 0);
+  body.scale.set(1.02, 1.0, 1.0);
+  g.add(body);
+
+  // 胸口/脖子
+  const chest = new THREE.Mesh(capsule(0.24, 0.1, 8), matAccent);
+  chest.position.set(0, 0.42, 0.2);
+  chest.rotation.x = 0.5;
+  chest.scale.set(0.96, 1, 1.0);
+  g.add(chest);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.106, 0.016, 6, 14), matCollar);
+  collar.position.set(0, 0.46, 0.25);
+  collar.rotation.x = 0.38;
+  g.add(collar);
+
+  // 头（组内可低头嗅地）
+  const head = new THREE.Group();
+  head.position.set(0, 0.51, 0.31);
+  g.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), matBody);
+  skull.scale.set(1.0, 0.95, 1.05);
+  head.add(skull);
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), matAccent);
+  snout.scale.set(0.78, 0.62, 1.05);
+  snout.position.set(0, -0.022, 0.095);
+  head.add(snout);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.021, 8, 6), matDark);
+  nose.position.set(0, -0.012, 0.176);
+  head.add(nose);
+  for (const sx of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.046, 0.115, 4), def.earColor ? matAccent : matBody);
+    ear.position.set(sx * 0.062, 0.085, -0.012);
+    ear.rotation.z = -sx * 0.24;
+    ear.rotation.x = -0.1;
+    head.add(ear);
+  }
+
+  // 四条腿（枢轴在腿根，绕 X 摆动）
+  const legGeo = capsule(0.24, 0.034, 6);
+  legGeo.translate(0, -0.12, 0);
+  const legs = [];
+  for (const [lx, lz] of [[0.072, 0.17], [-0.072, 0.17], [0.072, -0.17], [-0.072, -0.17]]) {
+    const leg = new THREE.Mesh(legGeo, matBody);
+    leg.position.set(lx, 0.27, lz);
+    g.add(leg);
+    legs.push(leg);
+  }
+
+  // 尾巴（枢轴在尾根，向上翘）
+  const tailGeo = capsule(0.22, 0.036, 6);
+  tailGeo.translate(0, 0.1, 0);
+  const tail = new THREE.Mesh(tailGeo, def.tailAccent ? matAccent : matBody);
+  tail.position.set(0, 0.43, -0.225);
+  tail.rotation.x = -0.85;
+  g.add(tail);
+
+  g.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = false;
+    }
+  });
+  g.scale.setScalar(def.scale || 1);
+  return { group: g, legs, tail, head };
 }
 
 /* ------------------------------------------------------------------ */
@@ -307,6 +405,17 @@ function makePerson(rng, id, kind, x, z, yaw, opts = {}) {
     shoeRX: 0,
     phoneMode: null,
     phoneK: 0,
+    // 雨伞：umbSlot 对应实例化雨伞网格的下标（-1 = 没有伞 / 不撑伞的角色）
+    umbSlot: -1,
+    umbEnabled: false,
+    umbK: 0,
+    umbColor: '#1c2740',
+    umbScale: 1,
+    umbLean: 0,
+    umbM: new THREE.Matrix4(),
+    // 遛狗：p.dogDef 由遛狗人定义，p.dog 在创建后挂上运行时状态
+    dogDef: null,
+    dog: null,
     // matrices (reused each frame)
     rootM: new THREE.Matrix4(),
     pelvisM: new THREE.Matrix4(),
@@ -385,6 +494,7 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
   scene.add(group);
 
   const geo = buildGeometry();
+  const umbGeo = buildUmbrellaGeometry();
   const rng = makeRng(seed);
   const people = [];
   const walkers = [];
@@ -403,6 +513,14 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     emissive: '#5d84b8',
     emissiveIntensity: 0.55,
   });
+  // 伞面材质与裙子同一种着色器定义（白底 + 双面 + 实例色），不引入新的着色器变体，冷启动不必多编译一套管线
+  const matUmbrella = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.52,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+  const matUmbrellaShaft = new THREE.MeshStandardMaterial({ color: '#20242c', roughness: 0.42, metalness: 0.55 });
 
   function makeInst(geometry, material, count, name, cast = true) {
     const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, count));
@@ -469,6 +587,45 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     p.routeName = 'pier';
     p.baseSpeed = rng.range(0.88, 1.2);
     placeOnRoute(p, PIER_LOOP, (i + 0.12) / PIER_N);
+    people.push(p);
+    walkers.push(p);
+  }
+
+  // 3b) 跑步的人：2 位（不打伞，雨天照跑；配速比散步快一倍）
+  const JOGGERS = [
+    { frac: 0.08, speed: 2.05 },
+    { frac: 0.57, speed: 2.25 },
+  ];
+  for (let i = 0; i < JOGGERS.length; i++) {
+    const j = JOGGERS[i];
+    const p = makePerson(rng, 'jog-' + i, 'jogger', 2.35, 15.2, 0, { state: 'walk' });
+    p.route = OLD_LOOP;
+    p.routeName = 'old';
+    p.baseSpeed = j.speed;
+    placeOnRoute(p, OLD_LOOP, j.frac);
+    people.push(p);
+    walkers.push(p);
+  }
+
+  // 3c) 遛狗的人：2 位（小狗跟在主人前面，左手牵着狗绳）
+  const DOG_WALKERS = [
+    {
+      id: 'dogwalk-0', frac: 0.31, speed: 0.95, umb: '#2f5d62',
+      dog: { name: '豆包', color: '#c9955f', accent: '#f3e4cc', scale: 0.86, tailAccent: true, collar: '#b5483a' },
+    },
+    {
+      id: 'dogwalk-1', frac: 0.69, speed: 1.02, umb: '#7a2f3a',
+      dog: { name: '芝麻', color: '#2a2725', accent: '#cdb797', scale: 0.98, earColor: true, collar: '#d9a441' },
+    },
+  ];
+  for (const d of DOG_WALKERS) {
+    const p = makePerson(rng, d.id, 'dogwalker', 2.35, 15.2, 0, { state: 'walk' });
+    p.route = OLD_LOOP;
+    p.routeName = 'old';
+    p.baseSpeed = d.speed;
+    p.dogDef = d.dog;
+    p.preferUmbColor = d.umb;
+    placeOnRoute(p, OLD_LOOP, d.frac);
     people.push(p);
     walkers.push(p);
   }
@@ -557,6 +714,65 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     people.push(p);
   }
 
+  // 10b) 在雨里慢慢转伞的人：1 位（晴天改打太极 / 伸展；雨天撑着伞转着玩）
+  {
+    const p = makePerson(rng, 'twirl-0', 'twirl', 7.25, -34.2, 0.62, { state: 'twirl' });
+    p.preferUmbColor = '#e0a23c';
+    people.push(p);
+  }
+
+  // 10c) 在临江小吃部雨棚下躲雨 / 看雨的人：1 位（抱臂站着，偶尔抬头看天、低头看水洼）
+  {
+    const snackZ2 = LAYOUT.snackZ ?? -18.32;
+    const p = makePerson(rng, 'shelter-0', 'shelter', -9.0, snackZ2 - 2.25, Math.PI / 2, { state: 'shelter' });
+    people.push(p);
+  }
+
+  /* ---------------- 雨伞分配 ---------------- */
+  // 绝大多数站着 / 走着的行人都有一把伞（颜色、大小各不相同）；坐长椅、钓鱼、凭栏、
+  // 跑步和檐下躲雨的人不撑伞；闲聊的两对共撑一把大伞；小孩撑小黄伞。
+  const umbRng = makeRng(seed + 977);
+  const umbUsers = [];
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i];
+    let enabled = true;
+    let scale = umbRng.range(0.9, 1.05);
+    let color = umbRng.pick(UMBRELLAS);
+    let lean = umbRng.range(-0.05, 0.05);
+    if (p.kind === 'sit' || p.kind === 'fish' || p.kind === 'lean' || p.kind === 'jogger' || p.kind === 'shelter') enabled = false;
+    if (p.kind === 'chat') {
+      // 每对只有第一个人撑一把大伞，另一个人躲在他/她伞下；撑伞的人改用左手比划
+      enabled = p.gestureSide > 0;
+      if (enabled) {
+        scale = 1.26;
+        p.gestureSide = -1;
+      } else {
+        p.gestureSide = 1;
+      }
+    }
+    if (p.kind === 'kid') {
+      scale = 0.8;
+      color = '#f2c14e';
+    }
+    if (p.kind === 'twirl') {
+      scale = 1.06;
+      color = p.preferUmbColor || '#e0a23c';
+    }
+    if (p.kind === 'dogwalker') {
+      scale = 1.04;
+      color = p.preferUmbColor || color;
+    }
+    if (p.kind === 'browse' || p.kind === 'wait' || p.kind === 'queue') scale = umbRng.range(0.88, 0.98);
+    p.umbEnabled = enabled;
+    p.umbColor = color;
+    p.umbScale = scale;
+    p.umbLean = lean;
+    if (enabled) {
+      p.umbSlot = umbUsers.length;
+      umbUsers.push(i);
+    }
+  }
+
   /* ---------------- index users & color instances ---------------- */
   const N = people.length;
   const skirtUsers = [];
@@ -589,6 +805,8 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     rod: makeInst(geo.rod, matRod, fisherSlots.length, 'crowd-rod'),
     line: makeInst(geo.line, matLine, fisherSlots.length, 'crowd-fishing-line', false),
     phone: makeInst(geo.phone, matPhone, N, 'crowd-phone', false),
+    umbCanopy: makeInst(umbGeo.canopy, matUmbrella, umbUsers.length, 'crowd-umbrella-canopy'),
+    umbShaft: makeInst(umbGeo.shaft, matUmbrellaShaft, umbUsers.length, 'crowd-umbrella-shaft'),
   };
 
   const col = new THREE.Color();
@@ -620,6 +838,18 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     setCol(meshes.rod, k, '#4a3324');
     setCol(meshes.line, k, '#d9e6f2');
   });
+  // 雨伞：每把伞一个颜色，初始收拢（矩阵缩到 0，下雨时才撑开）
+  const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  umbUsers.forEach((pi, k) => {
+    setCol(meshes.umbCanopy, k, people[pi].umbColor);
+    setCol(meshes.umbShaft, k, '#ffffff');
+    meshes.umbCanopy.setMatrixAt(k, zeroM);
+    meshes.umbShaft.setMatrixAt(k, zeroM);
+  });
+  if (umbUsers.length) {
+    meshes.umbCanopy.instanceMatrix.needsUpdate = true;
+    meshes.umbShaft.instanceMatrix.needsUpdate = true;
+  }
   for (const m of Object.values(meshes)) {
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
@@ -632,6 +862,54 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
   const _e = new THREE.Euler();
   const _s = new THREE.Vector3();
   const _m = new THREE.Matrix4();
+
+  /* ---------------- 遛狗人的小狗 + 狗绳 ---------------- */
+  const dogs = [];
+  for (const p of people) {
+    if (!p.dogDef) continue;
+    const built = buildDog(p.dogDef);
+    group.add(built.group);
+    const leashPos = new Float32Array(7 * 3);
+    const fx0 = Math.sin(p.yaw);
+    const fz0 = Math.cos(p.yaw);
+    const dog = {
+      owner: p,
+      ...built,
+      idx: dogs.length,
+      x: p.x + fx0 * 1.1 + Math.cos(p.yaw) * 0.32,
+      z: p.z + fz0 * 1.1 - Math.sin(p.yaw) * 0.32,
+      y: p.y,
+      yaw: p.yaw,
+      gait: rng() * TAU,
+      seed: rng() * 10,
+      moving: 0,
+      runSpeed: 3.6,
+      scale: p.dogDef.scale || 1,
+      leashPos,
+    };
+    p.dog = dog;
+    dogs.push(dog);
+  }
+  // 狗绳用 5 段细圆柱拼成（普通 Line 只有 1px，太细看不清）
+  const LEASH_SEGS = 5;
+  const leashMesh = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.0065, 0.0065, 1, 5),
+    new THREE.MeshStandardMaterial({ color: '#d9c7a4', roughness: 0.72, metalness: 0.05 }),
+    Math.max(1, dogs.length * LEASH_SEGS),
+  );
+  leashMesh.name = 'crowd-dog-leash';
+  leashMesh.count = dogs.length * LEASH_SEGS;
+  leashMesh.frustumCulled = false;
+  leashMesh.castShadow = false;
+  leashMesh.visible = dogs.length > 0;
+  leashMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  group.add(leashMesh);
+  const _leashQ = new THREE.Quaternion();
+  const _leashA = new THREE.Vector3();
+  const _leashB = new THREE.Vector3();
+  const _leashDir = new THREE.Vector3();
+  const _leashMid = new THREE.Vector3();
+  const _leashUp = new THREE.Vector3(0, 1, 0);
 
   function localTRS(parent, out, x, y, z, rx, ry, rz, sx = 1, sy = 1, sz = 1) {
     _v.set(x, y, z);
@@ -694,7 +972,8 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
       let dist = Math.hypot(dx, dz);
       if (dist < 0.26) {
         // 到达路点：可能停下来看江 / 拍照 / 看手机
-        if (node.stop && hash01(p.seed * 13.7 + p.loopCount * 7.3 + p.target * 3.1) < 0.8) {
+        // 跑步的人和遛狗的人不停下来拍照 / 看手机，保持“路过”的节奏
+        if (node.stop && p.kind !== 'jogger' && p.kind !== 'dogwalker' && hash01(p.seed * 13.7 + p.loopCount * 7.3 + p.target * 3.1) < 0.8) {
           p.state = node.stop.type;
           p.stateT = 0;
           p.stateDur = p.rng.range(node.stop.dur[0], node.stop.dur[1]);
@@ -785,6 +1064,9 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     const t = time;
     const s = p.seed;
     const st = p.state;
+    const rain = env.rain || 0;
+    const wind = env.wind || 0.4;
+    const wet = rain > 0.2;
     p.phoneMode = null;
     p.phoneK = 0;
 
@@ -834,6 +1116,37 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
       headYaw = 0.12 * Math.sin(t * 0.37 + s);
       headPitch = -0.02;
       headRoll = 0.02 * Math.sin(p.gait);
+      if (p.kind === 'jogger') {
+        // 跑步：身体前倾、手肘端起来前后摆、步幅更大
+        const amp2 = 0.82;
+        thL = -amp2 * sw;
+        thR = amp2 * sw;
+        knL = 0.12 + Math.max(0, cw) * 1.18;
+        knR = 0.12 + Math.max(0, -cw) * 1.18;
+        shL = -(thL + knL) + 0.08;
+        shR = -(thR + knR) + 0.08;
+        pelvisY = HIP_Y - 0.02 + 0.032 * Math.cos(2 * p.gait);
+        torsoPitch = 0.17 + 0.03 * clamp(p.curSpeed / 2.2, 0, 1);
+        torsoYaw = 0.11 * sw;
+        torsoRoll = 0.035 * sw;
+        aLUx = -0.3 + 0.74 * sw;
+        aRUx = -0.3 - 0.74 * sw;
+        aLE = -1.38 + 0.16 * sw;
+        aRE = -1.38 - 0.16 * sw;
+        aLUz = 0.1;
+        aRUz = 0.1;
+        headPitch = wet ? 0.06 : 0.02;
+        headYaw = 0.05 * Math.sin(t * 0.5 + s);
+        headRoll = 0.02 * sw;
+      } else if (p.kid && wet) {
+        // 雨天踩水的小朋友：步子更欢，偶尔蹦一下
+        const hop = Math.max(0, Math.sin(p.gait * 2 + 0.6));
+        pelvisY += 0.03 * hop;
+        knL += 0.13 * hop;
+        knR += 0.13 * hop;
+        aLUx = 0.26 * sw;
+        torsoRoll += 0.035 * sw;
+      }
     } else if (st === 'sit') {
       // 让臀部正好落在椅面上（个体缩放不同，按比例换算）
       pelvisY = SEAT_TOP / p.scale + THIGH_R + 0.004 * Math.sin(t * 1.2 + s);
@@ -937,6 +1250,57 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
         aLUz = 0.14 + 0.22 * g;
         aLE = -0.35 - 0.95 * g;
       }
+    } else if (st === 'twirl') {
+      // 在雨里慢慢转伞的人（晴天改打太极 / 伸展）
+      const beat = Math.sin(t * 1.45 + s);
+      const beat2 = Math.sin(t * 2.9 + s * 1.3);
+      torsoYaw = 0.16 * Math.sin(t * 0.55 + s);
+      torsoRoll = 0.075 * Math.sin(t * 1.1 + s);
+      torsoPitch = 0.02 + 0.03 * Math.sin(t * 0.9 + s * 2);
+      pelvisY = HIP_Y - 0.035 + 0.022 * Math.abs(beat) + 0.01 * Math.sin(t * 2.9 + s);
+      thL = -0.12 + 0.12 * beat;
+      thR = -0.12 - 0.12 * beat;
+      knL = 0.2 + 0.16 * Math.max(0, beat);
+      knR = 0.2 + 0.16 * Math.max(0, -beat);
+      shL = -(thL + knL);
+      shR = -(thR + knR);
+      headPitch = wet ? -0.2 + 0.07 * Math.sin(t * 1.45 + s) : -0.02 + 0.04 * Math.sin(t * 0.5 + s);
+      headYaw = 0.25 * Math.sin(t * 0.7 + s);
+      if (wet) {
+        aRUx = -0.92 + 0.06 * beat;
+        aRUz = 0.22;
+        aRE = -1.48;
+        aLUx = -0.35 + 0.25 * beat2;
+        aLUz = 0.55 + 0.28 * Math.sin(t * 1.45 + 0.8);
+        aLE = -0.35 + 0.25 * Math.sin(t * 1.45 + 1.2);
+      } else {
+        const slow = t * 0.55 + s;
+        aLUx = -0.55 + 0.3 * Math.sin(slow);
+        aLUz = 0.55 + 0.3 * Math.cos(slow);
+        aLE = -0.45 + 0.2 * Math.sin(slow * 1.1);
+        aRUx = -0.55 - 0.3 * Math.sin(slow);
+        aRUz = 0.55 - 0.3 * Math.cos(slow);
+        aRE = -0.45 - 0.2 * Math.sin(slow * 1.1);
+      }
+    } else if (st === 'shelter') {
+      // 在檐下躲雨 / 看雨：抱着手臂，偶尔抬头看天、重心左右换脚
+      const shift = 0.5 + 0.5 * Math.sin(t * 0.21 + s * 1.3);
+      pelvisY = HIP_Y - 0.01 + 0.006 * Math.sin(t * 1.3 + s);
+      torsoPitch = 0.04 + 0.03 * Math.sin(t * 0.45 + s);
+      torsoYaw = 0.14 * Math.sin(t * 0.27 + s * 1.6) + 0.05 * Math.sin(t * 0.7 + s);
+      torsoRoll = 0.03 * Math.sin(t * 0.5 + s + 1) + 0.03 * (shift - 0.5);
+      headPitch = -0.05 + 0.08 * Math.sin(t * 0.33 + s * 2) - 0.13 * Math.max(0, Math.sin(t * 0.23 + s));
+      headYaw = 0.32 * Math.sin(t * 0.22 + s * 1.2);
+      aLUx = -0.5;
+      aLUz = -0.22;
+      aLE = -1.75 + 0.04 * Math.sin(t * 0.6 + s);
+      aRUx = -0.54;
+      aRUz = -0.22;
+      aRE = -1.72 + 0.04 * Math.sin(t * 0.6 + s + 1);
+      thL = -0.03 + 0.03 * shift;
+      thR = 0.03 - 0.03 * shift;
+      knL = 0.06;
+      knR = 0.06;
     } else if (st === 'photo') {
       // 双手举着手机/小相机拍江景
       const k = smoothstep(0, 1.2, p.stateT) * (1 - smoothstep(p.stateDur - 1.2, p.stateDur, p.stateT));
@@ -960,6 +1324,37 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
       aRE = lerp(aRE, -1.45, k);
       p.phoneMode = 'phone';
       p.phoneK = k;
+    }
+
+    // ---- 雨伞：下雨自动撑开（拍照 / 看手机时收起），右手举伞；聊天撑伞的人改用左手比划 ----
+    const busyHands = st === 'photo' || st === 'phone';
+    const wantUmb = p.umbEnabled && rain > 0.18 && !busyHands ? 1 : 0;
+    p.umbK = damp(p.umbK, wantUmb, wantUmb ? 3.6 : 5.0, dt);
+    if (p.umbK < 0.004) p.umbK = 0;
+    const holdU = smoothstep(0.02, 0.82, p.umbK);
+    if (holdU > 0.001) {
+      const twirl = p.kind === 'twirl';
+      aRUx = lerp(aRUx, twirl ? -0.92 + 0.06 * Math.sin(t * 2.9 + s) : -0.56 + 0.025 * Math.sin(t * 1.6 + s * 1.1), holdU);
+      aRUz = lerp(aRUz, twirl ? 0.22 : 0.31, holdU);
+      aRE = lerp(aRE, twirl ? -1.48 : -1.74, holdU);
+      if (p.kind === 'browse') {
+        // 逛橱窗的人右手撑伞，左手抬起来指指点点
+        const g = smoothstep(0.3, 0.8, 0.5 + 0.5 * Math.sin(t * 0.32 + s * 1.7 + 1.2));
+        aLUx = lerp(aLUx, -0.64, g * holdU);
+        aLUz = lerp(aLUz, 0.24, g * holdU);
+        aLE = lerp(aLE, -1.62, g * holdU);
+      }
+    }
+    // 遛狗：左手牵绳（随步伐轻晃）
+    if (p.kind === 'dogwalker') {
+      aLUx = lerp(aLUx, -0.46 + 0.08 * Math.sin(p.gait * 0.5), 0.9);
+      aLUz = lerp(aLUz, 0.2, 0.9);
+      aLE = lerp(aLE, -0.78 + 0.04 * Math.sin(p.gait), 0.9);
+    }
+    // 举伞时不太低头看手机；风大时头和肩微微缩一点
+    if (holdU > 0.01) {
+      headRoll += 0.025 * Math.sin(t * 0.8 + s) * holdU;
+      torsoRoll += 0.015 * wind * holdU;
     }
 
     // 轻反应：站定的人会稍微转头看走近的玩家（纯氛围，不触发任何玩法）
@@ -1090,11 +1485,119 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     }
   }
 
+  /** 遛狗：小狗跑在主人左前方，主人停下时在脚边嗅地打转；四腿摆动、摇尾、低头、狗绳弧线。 */
+  function updateDogs(dt, time) {
+    for (const d of dogs) {
+      const p = d.owner;
+      const fx = Math.sin(p.yaw);
+      const fz = Math.cos(p.yaw);
+      const lx = Math.cos(p.yaw);
+      const lz = -Math.sin(p.yaw);
+      const walking = p.state === 'walk' && p.curSpeed > 0.15;
+      const lead = walking ? 1.12 + 0.1 * Math.sin(time * 0.6 + d.seed) : 0.86;
+      const side = walking ? 0.33 + 0.05 * Math.sin(time * 0.5 + d.seed * 1.7) : 0.42;
+      let tx = p.x + fx * lead + lx * side;
+      let tz = p.z + fz * lead + lz * side;
+      if (!walking) {
+        tx += Math.sin(time * 0.42 + d.seed) * 0.2;
+        tz += Math.cos(time * 0.36 + d.seed * 1.3) * 0.18;
+      }
+      tx = clamp(tx, LAYOUT.bounds.xMin + 0.6, LAYOUT.bounds.xMax - 0.6);
+      tz = clamp(tz, LAYOUT.bounds.zMin + 0.6, LAYOUT.bounds.zMax - 0.6);
+      const dx = tx - d.x;
+      const dz = tz - d.z;
+      const dist = Math.hypot(dx, dz) || 0.001;
+      const step = Math.min(dist, Math.min(dist * 7, d.runSpeed) * dt);
+      const ox = d.x;
+      const oz = d.z;
+      if (dist > 0.04) {
+        d.x += (dx / dist) * step;
+        d.z += (dz / dist) * step;
+        d.yaw = dampAngle(d.yaw, Math.atan2(dx, dz), 7, dt);
+      }
+      d.y = damp(d.y, groundHeight(d.x, d.z), 10, dt);
+      const moved = Math.hypot(d.x - ox, d.z - oz);
+      d.moving = damp(d.moving, moved / Math.max(dt, 1e-4), 8, dt);
+      d.gait += moved * (TAU / 0.42);
+      const run = clamp(d.moving * 0.55, 0, 1);
+      const bob = 0.014 * Math.abs(Math.sin(d.gait)) * run;
+      d.group.position.set(d.x, d.y + bob, d.z);
+      d.group.rotation.set(0, d.yaw, 0);
+      const sw = Math.sin(d.gait) * 0.6 * run;
+      d.legs[0].rotation.x = sw;
+      d.legs[1].rotation.x = -sw;
+      d.legs[2].rotation.x = -sw;
+      d.legs[3].rotation.x = sw;
+      const wag = Math.sin(time * (7.5 + run * 3.5) + d.seed) * (0.42 + 0.18 * run);
+      d.tail.rotation.set(-0.85 - 0.2 * run, 0, wag);
+      const sniff = walking ? 0 : Math.pow(0.5 + 0.5 * Math.sin(time * 0.45 + d.seed * 2), 3);
+      d.head.rotation.x = damp(d.head.rotation.x, 0.06 * run + 0.52 * sniff, 6, dt) + 0.02 * Math.sin(d.gait * 2) * run;
+      d.head.rotation.y = 0.12 * Math.sin(time * 0.8 + d.seed) * (1 - sniff);
+
+      // 狗绳：主人左手 → 小狗项圈，带一点下垂的弧线
+      _v.setFromMatrixPosition(p.handLM);
+      const hx = _v.x;
+      const hy = _v.y;
+      const hz = _v.z;
+      const cx = d.x - Math.sin(d.yaw) * 0.22 * d.scale;
+      const cz = d.z - Math.cos(d.yaw) * 0.22 * d.scale;
+      const cy = d.y + 0.47 * d.scale;
+      for (let i = 0; i < 7; i++) {
+        const u = i / 6;
+        const sag = 0.18 * 4 * u * (1 - u);
+        const bow = Math.sin(u * Math.PI) * 0.06 * Math.sin(time * 1.3 + d.seed);
+        d.leashPos[i * 3] = lerp(hx, cx, u) + bow * Math.cos(d.yaw);
+        d.leashPos[i * 3 + 1] = lerp(hy, cy, u) - sag;
+        d.leashPos[i * 3 + 2] = lerp(hz, cz, u) - bow * Math.sin(d.yaw);
+      }
+      for (let j = 0; j < LEASH_SEGS; j++) {
+        _leashA.set(d.leashPos[j * 3], d.leashPos[j * 3 + 1], d.leashPos[j * 3 + 2]);
+        _leashB.set(d.leashPos[j * 3 + 3], d.leashPos[j * 3 + 4], d.leashPos[j * 3 + 5]);
+        _leashDir.subVectors(_leashB, _leashA);
+        const len = _leashDir.length() || 0.001;
+        _leashMid.addVectors(_leashA, _leashB).multiplyScalar(0.5);
+        _leashQ.setFromUnitVectors(_leashUp, _leashDir.divideScalar(len));
+        _s.set(1, len + 0.012, 1);
+        _m.compose(_leashMid, _leashQ, _s);
+        leashMesh.setMatrixAt(d.idx * LEASH_SEGS + j, _m);
+      }
+    }
+    if (dogs.length) leashMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  /** 雨伞：伞柄握在右手（handRM 的世界坐标），伞面朝向头顶并随风雨轻摆；twirl 的人会让伞慢慢旋转。 */
+  function writeUmbrella(p, time, env) {
+    const slot = p.umbSlot;
+    if (slot < 0) return;
+    const k = p.umbK;
+    if (k <= 0.015) {
+      _m.makeScale(0, 0, 0);
+      meshes.umbCanopy.setMatrixAt(slot, _m);
+      meshes.umbShaft.setMatrixAt(slot, _m);
+      return;
+    }
+    _v.setFromMatrixPosition(p.handRM);
+    const s = p.seed;
+    const wind = clamp(env.wind || 0, 0, 1.6);
+    const spin = p.kind === 'twirl' ? time * 1.9 : 0;
+    const tiltX = -0.11 + 0.03 * Math.sin(time * 1.5 + s) - wind * 0.05;
+    const tiltZ = -0.135 + p.umbLean + 0.035 * Math.sin(time * 1.2 + s * 1.7) - wind * 0.055;
+    _e.set(tiltX, p.yaw + spin + 0.03 * Math.sin(time * 0.7 + s), tiltZ, 'YXZ');
+    _q.setFromEuler(_e);
+    const sc = p.scale * p.umbScale * (0.42 + 0.58 * k);
+    _s.set(sc, sc * k, sc * k);
+    p.umbM.compose(_v, _q, _s);
+    meshes.umbCanopy.setMatrixAt(slot, p.umbM);
+    meshes.umbShaft.setMatrixAt(slot, p.umbM);
+  }
+
   /* ---------------- main update ---------------- */
 
-  function update(dt, time, playerPos = null) {
+  function update(dt, time, playerPos = null, weatherInfo = null) {
     const safeDt = Math.min(Math.max(dt, 0), 0.08);
-    const env = { playerPos };
+    const rain = weatherInfo && Number.isFinite(weatherInfo.rain) ? clamp(weatherInfo.rain, 0, 1) : 0;
+    const wind = weatherInfo && Number.isFinite(weatherInfo.windNow) ? clamp(weatherInfo.windNow, 0, 1.6) : 0.4;
+    const env = { playerPos, rain, wind };
     for (let i = 0; i < N; i++) {
       const p = people[i];
       if (p.route) updateWalker(p, safeDt, env);
@@ -1139,8 +1642,9 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
       const p = people[i];
       applyTargets(p, safeDt, time, env);
       writePose(p, i);
+      writeUmbrella(p, time, env);
     }
-    for (const m of [meshes.torso, meshes.skirt, meshes.head, meshes.hair, meshes.hairExtra, meshes.hat, meshes.bag, meshes.armUpper, meshes.armLower, meshes.hand, meshes.legUpper, meshes.legLower, meshes.shoe, meshes.phone]) {
+    for (const m of [meshes.torso, meshes.skirt, meshes.head, meshes.hair, meshes.hairExtra, meshes.hat, meshes.bag, meshes.armUpper, meshes.armLower, meshes.hand, meshes.legUpper, meshes.legLower, meshes.shoe, meshes.phone, meshes.umbCanopy, meshes.umbShaft]) {
       if (m.count > 0) m.instanceMatrix.needsUpdate = true;
     }
     skirtUsers.forEach((pi, k) => meshes.skirt.setMatrixAt(k, people[pi].torsoM));
@@ -1151,6 +1655,7 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     hatUsers.forEach((pi, k) => meshes.hat.setMatrixAt(k, people[pi].headM));
     bagUsers.forEach((pi, k) => meshes.bag.setMatrixAt(k, people[pi].torsoM));
     updateFishing(time);
+    updateDogs(safeDt, time);
   }
 
   /* ---------------- player collision ---------------- */
@@ -1178,10 +1683,12 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
     let out = 0;
     let bad = 0;
     let phones = 0;
+    let umbrellas = 0;
     const list = [];
     for (const p of people) {
       states[p.state] = (states[p.state] || 0) + 1;
       if (p.phoneMode && p.phoneK > 0.5) phones++;
+      if (p.umbK > 0.5) umbrellas++;
       const ok = Number.isFinite(p.x) && Number.isFinite(p.z) && p.x >= LAYOUT.bounds.xMin && p.x <= LAYOUT.bounds.xMax && p.z >= LAYOUT.bounds.zMin && p.z <= LAYOUT.bounds.zMax;
       if (!ok) out++;
       if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.yaw)) bad++;
@@ -1195,7 +1702,18 @@ export function createCrowd(scene, { colliders = null, seed = 20261 } = {}) {
         yaw: Math.round(p.yaw * 1000) / 1000,
       });
     }
-    return { count: N, walkers: walkers.length, states, phones, outOfBounds: out, bad, people: list };
+    return {
+      count: N,
+      walkers: walkers.length,
+      states,
+      phones,
+      umbrellas,
+      umbrellaCarriers: umbUsers.length,
+      dogs: dogs.length,
+      outOfBounds: out,
+      bad,
+      people: list,
+    };
   }
 
   // 让静态姿态在首帧前就位（坐姿、垂钓、凭栏），避免从站姿慢慢过渡
