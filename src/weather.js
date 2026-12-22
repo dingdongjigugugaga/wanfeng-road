@@ -433,6 +433,7 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     // —— 江面：雨点打在水面上的碎光 ——
     if (water && water.uniforms) {
       if (water.uniforms.uRain) water.uniforms.uRain.value = r;
+      if (water.uniforms.uWind) water.uniforms.uWind.value = windNow;
       if (baseFogWater) water.uniforms.uFogDensity.value = baseFogWater + r * 0.0034;
       if (baseHaze && water.uniforms.uHaze) {
         water.uniforms.uHaze.value.copy(baseHaze).lerp(scene.fog.color, 0.6 * Math.min(1, r * 1.4));

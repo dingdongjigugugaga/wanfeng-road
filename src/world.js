@@ -41,13 +41,15 @@ function createGround(scene) {
   const brick = makeBrickMaps(202);
   const stone = makeStone(404, '#6f6779');
 
-  // base earth far to the left / behind
+  // base earth far to the left / behind — stops just short of the water (x = 9.0) so it
+  // never covers the river: the water plane starts right at the retaining wall and the
+  // road now truly sits beside the river instead of across a dark strip of base earth.
   const base = new THREE.Mesh(
-    new THREE.PlaneGeometry(260, 440),
+    new THREE.PlaneGeometry(262, 440),
     new THREE.MeshStandardMaterial({ color: '#1c1629', roughness: 1 }),
   );
   base.rotation.x = -Math.PI / 2;
-  base.position.set(-100, -0.09, -70);
+  base.position.set(-122, -0.09, -70); // spans x -253 … 9.0, just shy of the water at x = 9.1
   g.add(base);
 
   // road (runs from the start all the way south through the junction into 星河湾)

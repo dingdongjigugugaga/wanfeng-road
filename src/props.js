@@ -1815,8 +1815,9 @@ export function createProps(scene, assets, timeU) {
       x: b.x - 0.1,
       z: b.z,
       r: 2.1,
-      label: '坐下歇一会儿',
-      seat: { x: b.x - 0.02, z: b.z, yaw: -Math.PI / 2, camY: Y0 + 1.1 },
+      label: '坐下赏河 · 听雨',
+      // 坐姿镜头稍微前倾并抬高一点：视线越过石栏杆顶，整条江面与对岸灯火都收进眼里
+      seat: { x: b.x + 0.16, z: b.z, yaw: -Math.PI / 2, pitch: -0.13, camY: Y0 + 1.47 },
       stand: { x: b.x - 0.95, z: b.z, yaw: -Math.PI / 2 },
     });
   });

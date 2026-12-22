@@ -571,7 +571,7 @@ function sitAt(it) {
   state.pos.x = s.x;
   state.pos.z = s.z;
   state.yaw = s.yaw;
-  state.pitch = -0.03;
+  state.pitch = s.pitch ?? -0.03;
   state.camY = s.camY;
   state.stepAccum = 0;
   if (it.kind === 'bench') {
