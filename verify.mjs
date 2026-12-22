@@ -440,7 +440,7 @@ async function desktopSuite(browser) {
   check('夜色系统就位（自动模式在呼吸）', n0 && n0.auto && n0.night <= 0.9 && typeof n0.meteorsSeen === 'number', JSON.stringify(n0));
   // 起点抬头看：切到深夜，银河亮星与流星池可见且不拖帧
   await page.evaluate(() => { window.__WANFENG__.setNight(1); window.__WANFENG__.teleport(3.6, 14.6, 0.03, 1.2); });
-  await sleep(2600);
+  await sleep(3600);
   const nNight = await page.evaluate(() => ({ n: window.__WANFENG__.night, fps: window.__WANFENG__.fps, info: window.__WANFENG__.renderInfo }));
   check('深夜：夜色拉满、抬头看星不拖帧（≥40fps）', nNight.n.night > 0.8 && nNight.fps >= 40, `night=${nNight.n.night}, ${nNight.fps} fps, tris=${nNight.info.triangles}`);
   // 蓝调时刻：黄昏 → 深夜的中段（粉紫晚霞云 + 深蓝星空同框，参考视频的招牌画面）

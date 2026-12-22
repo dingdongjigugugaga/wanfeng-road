@@ -20,7 +20,7 @@ export const PHONE_TRACK = {
   published: true,
 };
 
-const BASE_VOL = 0.55; // 歌曲最终音量（音频已归一化到约 -15 LUFS；比雨声略低一点，让雨声托着音乐）
+const BASE_VOL = 0.68; // 歌曲最终音量（音频已归一化到约 -15 LUFS；比之前 0.55 稍大一点，雨声仍清楚可辨）
 
 function fmtTime(sec) {
   const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));

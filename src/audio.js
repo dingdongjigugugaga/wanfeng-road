@@ -37,9 +37,18 @@ export class Ambience {
     this.rainHissGain = null;
     this.rainLevel = 0;
     this.rainTarget = 0;
+    this.rainSwell = 1; // 雨势起伏：远雨 / 中雨 / 近处雨点分层随它呼吸
     this.indoorLevel = 0; // 室内程度：雨声变闷变小（屋顶雨声）
     this.indoorTarget = 0;
     this._rainPatFilter = null;
+    this._rainPatLow = null;
+    this._rainPatGain = null;
+    this._rainMidFilter = null;
+    this._rainMidGain = null;
+    this._rainBedGain = null;
+    this._rainBodyGain = null;
+    this._rainWide = null;
+    this.nextDripTime = 0;
     this.windLevel = 0;
     this.windTarget = 0;
     this.gustLevel = 1; // 阵风系数：让风声一阵一阵地起伏
@@ -231,41 +240,136 @@ export class Ambience {
     padSend.gain.value = 0.5;
     this.padBus.connect(padSend).connect(this.reverbIn);
 
-    // --- rain bed: two filtered noise layers, gains driven by setWeather() ---
+    // --- rain: 立体声宽雨幕 + 四层叠加 + 总线柔化 ---
+    // 雨声专用立体声噪声（左右独立粉噪），比单声道共用噪声更宽、更自然
+    const wide = ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = wide.getChannelData(ch);
+      let w0 = 0, w1 = 0, w2 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        w0 = 0.99765 * w0 + white * 0.099;
+        w1 = 0.963 * w1 + white * 0.2965;
+        w2 = 0.57 * w2 + white * 1.0526;
+        d[i] = (w0 + w1 + w2 + white * 0.1848) * 0.2;
+      }
+    }
+    this._rainWide = wide;
+
     this.rainGain = ctx.createGain();
     this.rainGain.gain.value = 0;
-    this.rainGain.connect(this.master);
+    // 雨声总线做三件事：切掉 95Hz 以下浑浊低频、2.4kHz 以上高频衰减 5.5dB 去掉刺耳白噪感、
+    // 5200Hz 低通收掉「沙沙」毛刺，再送一点点混响 —— 听起来更像远处连成一片的雨，而不是噪声发生器。
+    const rainHp = ctx.createBiquadFilter();
+    rainHp.type = 'highpass';
+    rainHp.frequency.value = 95;
+    rainHp.Q.value = 0.5;
+    const rainAir = ctx.createBiquadFilter();
+    rainAir.type = 'highshelf';
+    rainAir.frequency.value = 2400;
+    rainAir.gain.value = -5.5;
+    this._rainAir = rainAir;
+    const rainLp = ctx.createBiquadFilter();
+    rainLp.type = 'lowpass';
+    rainLp.frequency.value = 5200;
+    rainLp.Q.value = 0.3;
+    this.rainGain.connect(rainHp).connect(rainAir).connect(rainLp).connect(this.master);
     const rainSend = ctx.createGain();
-    rainSend.gain.value = 0.12;
-    this.rainGain.connect(rainSend).connect(this.reverbIn);
+    rainSend.gain.value = 0.14;
+    rainLp.connect(rainSend).connect(this.reverbIn);
 
-    // pattering drops: bright bandpass noise with a slow wobble
-    const rainPat = ctx.createBufferSource();
-    rainPat.buffer = buf;
-    rainPat.loop = true;
-    const rainPatFilter = ctx.createBiquadFilter();
-    rainPatFilter.type = 'bandpass';
-    rainPatFilter.frequency.value = 2600;
-    rainPatFilter.Q.value = 0.42;
-    this._rainPatFilter = rainPatFilter;
-    const rainPatGain = ctx.createGain();
-    rainPatGain.gain.value = 0.8;
-    rainPat.connect(rainPatFilter).connect(rainPatGain).connect(this.rainGain);
-    rainPat.start();
-    this._lfo(0.23, 0.16, rainPatGain.gain, 0.8);
+    const rainSource = (rate) => {
+      const s = ctx.createBufferSource();
+      s.buffer = wide;
+      s.loop = true;
+      s.playbackRate.value = rate;
+      s.start();
+      return s;
+    };
 
-    // low hiss of wide rainfall + distant rumble floor
-    const rainHiss = ctx.createBufferSource();
-    rainHiss.buffer = buf;
-    rainHiss.loop = true;
-    const hissFilter = ctx.createBiquadFilter();
-    hissFilter.type = 'lowpass';
-    hissFilter.frequency.value = 700;
-    hissFilter.Q.value = 0.3;
-    this.rainHissGain = ctx.createGain();
-    this.rainHissGain.gain.value = 0.55;
-    rainHiss.connect(hissFilter).connect(this.rainHissGain).connect(this.rainGain);
-    rainHiss.start();
+    // 1) 远处雨幕：低通 560Hz 的柔和宽雨声，负责「雨下大了」的整体包围感
+    {
+      const src = rainSource(0.94);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 140;
+      hp.Q.value = 0.4;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 560;
+      lp.Q.value = 0.35;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(hp).connect(lp).connect(g).connect(this.rainGain);
+      this._rainBedGain = g;
+    }
+    // 2) 中景雨帘：约 1.1kHz 带通，带缓慢左右漂移，雨幕有宽有窄
+    {
+      const src = rainSource(1.07);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1150;
+      bp.Q.value = 0.32;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3000;
+      lp.Q.value = 0.3;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(bp).connect(lp);
+      let tail = lp;
+      if (ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        lp.connect(p);
+        tail = p;
+        this._lfo(0.043, 0.16, p.pan, 0);
+        this._lfo(0.019, 0.07, p.pan, 0);
+      }
+      tail.connect(g).connect(this.rainGain);
+      this._rainMidFilter = bp;
+      this._rainMidGain = g;
+    }
+    // 3) 近处雨点 / 伞面滴答：2.3kHz 带通再经 3.6kHz 低通收柔，左右缓慢摆动
+    {
+      const src = rainSource(1.23);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2350;
+      bp.Q.value = 0.55;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3600;
+      lp.Q.value = 0.4;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(bp).connect(lp);
+      let tail = lp;
+      if (ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        lp.connect(p);
+        tail = p;
+        this._lfo(0.061, 0.24, p.pan, 0);
+        this._lfo(0.027, 0.1, p.pan, 0);
+      }
+      tail.connect(g).connect(this.rainGain);
+      this._rainPatFilter = bp;
+      this._rainPatLow = lp;
+      this._rainPatGain = g;
+    }
+    // 4) 贴地的低音雨脚：320Hz 以下的一层薄薄的暖底，填住低频、不轰头
+    {
+      const src = rainSource(0.78);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 320;
+      lp.Q.value = 0.2;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(lp).connect(g).connect(this.rainGain);
+      this._rainBodyGain = g;
+    }
+    this.rainHissGain = this._rainBedGain;
+    this.nextDripTime = ctx.currentTime + 0.8;
 
     // wind gains: weather raises the existing wind + breeze beds
     this._windBase = this.windGain.gain.value;
@@ -514,9 +618,44 @@ export class Ambience {
     if (this.rainGain) {
       this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.35 * (1 - ind * 0.34) * (1 - hp * 0.08), now, 0.4);
     }
+    // 雨势起伏：几组慢波叠在一起，像真的雨一阵密一阵疏；阵风会让雨脚更碎更响一点
+    const swell = Math.max(
+      0.42,
+      Math.min(1.42, 0.82 + 0.14 * Math.sin(now * 0.27 + 0.6) + 0.11 * Math.sin(now * 0.61 + 2.3) + 0.06 * Math.sin(now * 1.21 + 4.1) + (gust - 1) * 0.42),
+    );
+    this.rainSwell = swell;
+    const gustK = Math.min(1.5, Math.max(0.4, gust));
+    if (this._rainBedGain) {
+      // 远处雨幕：稳稳托底，随雨势轻微涨落
+      this._rainBedGain.gain.setTargetAtTime(0.54 * (0.84 + 0.16 * swell) * (1 - ind * 0.3), now, 0.35);
+    }
+    if (this._rainBodyGain) {
+      this._rainBodyGain.gain.setTargetAtTime(0.22 * (0.8 + 0.2 * swell) * (1 - ind * 0.25), now, 0.5);
+    }
+    if (this._rainMidGain) {
+      // 中景雨帘：起伏比远雨更明显
+      this._rainMidGain.gain.setTargetAtTime(0.33 * (0.58 + 0.42 * swell) * (1 - ind * 0.5), now, 0.35);
+    }
+    if (this._rainPatGain) {
+      // 近处雨点：最敏感的一层，雨势大的时候「啪嗒啪嗒」密起来，小雨时退成很轻的沙沙
+      this._rainPatGain.gain.setTargetAtTime(0.4 * (0.42 + 0.58 * swell) * (0.82 + gustK * 0.16) * (1 - ind * 0.78), now, 0.3);
+    }
     if (this._rainPatFilter) {
-      // 屋里：清脆的雨点声闷成一层的屋顶鼓点
-      this._rainPatFilter.frequency.setTargetAtTime(2600 - ind * 1750, now, 0.5);
+      // 屋里：清脆的雨点声闷成一层的屋顶鼓点；雨大时音色略微变亮但不刺耳
+      this._rainPatFilter.frequency.setTargetAtTime(Math.max(650, 2220 + swell * 420 + (gustK - 0.8) * 380 - ind * 1620), now, 0.6);
+    }
+    if (this._rainPatLow) {
+      this._rainPatLow.frequency.setTargetAtTime(Math.max(900, 3350 + swell * 780 - ind * 2300), now, 0.6);
+    }
+    if (this._rainMidFilter) {
+      this._rainMidFilter.frequency.setTargetAtTime(Math.max(450, 1070 + swell * 190 - ind * 500), now, 0.8);
+    }
+    // 零星的近处滴水 / 檐下水珠：随机音高和左右位置的小水点，让雨声不只是「一片噪声」
+    if (this.rainLevel > 0.06 && now > this.nextDripTime) {
+      const dens = Math.max(0.12, Math.min(1.1, this.rainLevel * (0.68 + (swell - 0.7) * 0.75) + (gust - 1) * 0.18));
+      this._scheduleRainDrip(now + 0.025 + Math.random() * 0.05, dens);
+      const gap = Math.max(0.045, 0.25 - dens * 0.17) * (0.45 + Math.random() * 1.15);
+      this.nextDripTime = now + gap;
     }
     if (this.windGain && this._windBase !== undefined) {
       this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.34), now, 0.6);
@@ -572,6 +711,39 @@ export class Ambience {
    */
   setHeadphones(k) {
     this.headphoneTarget = Math.max(0, Math.min(1, Number(k) || 0));
+  }
+
+  /**
+   * 一颗落在近处的雨滴 / 檐下水珠：很短、很轻、带随机音高与左右位置的小水点。
+   * 它接在 rainGain 之前，所以音量自动跟着雨势和天气走；屋里会变闷变轻。
+   */
+  _scheduleRainDrip(at, strength = 0.5) {
+    if (!this._rainWide) return;
+    const ctx = this.ctx;
+    const ind = this.indoorLevel;
+    const src = ctx.createBufferSource();
+    src.buffer = this._rainWide;
+    const bright = Math.random() < 0.38;
+    const freq = (bright ? 1450 + Math.random() * 1450 : 620 + Math.random() * 720) * (1 - ind * 0.48);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = Math.max(260, freq);
+    bp.Q.value = 2.2 + Math.random() * 3.4;
+    const g = ctx.createGain();
+    const dur = 0.035 + Math.random() * 0.075;
+    const peak = (0.18 + Math.random() * 0.17) * (0.45 + strength * 0.65) * (1 - ind * 0.55);
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(peak, at + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    src.connect(bp).connect(g);
+    if (ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = (Math.random() * 2 - 1) * 0.8;
+      g.connect(p).connect(this.rainGain);
+    } else {
+      g.connect(this.rainGain);
+    }
+    src.start(at, Math.random() * 3.1, dur + 0.08);
   }
 
   /** 深夜远处的一声夜枭，两拍低鸣，空旷而轻。 */
