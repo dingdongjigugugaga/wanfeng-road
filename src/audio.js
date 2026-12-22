@@ -4,6 +4,7 @@
  */
 
 const midiToHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const CHORDS = [
   { notes: [50, 57, 61, 64, 69], dur: 13.0 }, // Dmaj9
@@ -67,6 +68,16 @@ export class Ambience {
     // 雨夜手机 + 耳机：0..1，雨声留在前景，风声 / 铺底 / 风铃让位给音乐
     this.headphoneLevel = 0;
     this.headphoneTarget = 0;
+    // 去有风的地方：0..1。城市环境声整体淡出，风谷的谷风 / 草叶 / 轻风铃 / 鸟鸣淡入
+    this.windyLevel = 0;
+    this.windyTarget = 0;
+    this.valleySwell = 1;
+    this._valleyBus = null;
+    this._valleyWindGain = null;
+    this._valleyAirGain = null;
+    this._valleyGrassGain = null;
+    this.nextValleyChime = 0;
+    this.nextValleyBird = 0;
   }
 
   get state() {
@@ -371,6 +382,87 @@ export class Ambience {
     this.rainHissGain = this._rainBedGain;
     this.nextDripTime = ctx.currentTime + 0.8;
 
+    // --- 去有风的地方：山谷风 / 高空风 / 草叶沙沙（独立 valleyBus，城市层会随 windyLevel 淡出）---
+    this._valleyBus = ctx.createGain();
+    this._valleyBus.gain.value = 1;
+    this._valleyBus.connect(this.master);
+    const valleySend = ctx.createGain();
+    valleySend.gain.value = 0.55;
+    this._valleyBus.connect(valleySend).connect(this.reverbIn);
+    {
+      // 低频谷风：宽阔柔和，一阵一阵
+      const src = ctx.createBufferSource();
+      src.buffer = wide;
+      src.loop = true;
+      src.playbackRate.value = 0.52;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 360;
+      lp.Q.value = 0.32;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 70;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(hp).connect(lp).connect(g).connect(this._valleyBus);
+      src.start();
+      this._valleyWindGain = g;
+    }
+    {
+      // 中频高空风：带一点左右移动
+      const src = ctx.createBufferSource();
+      src.buffer = wide;
+      src.loop = true;
+      src.playbackRate.value = 0.81;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 620;
+      bp.Q.value = 0.55;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(bp);
+      let tail = bp;
+      if (ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        bp.connect(p);
+        tail = p;
+        this._lfo(0.052, 0.34, p.pan, 0);
+        this._lfo(0.021, 0.18, p.pan, 0);
+      }
+      tail.connect(g).connect(this._valleyBus);
+      src.start();
+      this._valleyAirGain = g;
+    }
+    {
+      // 草叶 / 树叶沙沙：只留 1.8k~4k 的柔和摩擦声
+      const src = ctx.createBufferSource();
+      src.buffer = wide;
+      src.loop = true;
+      src.playbackRate.value = 1.37;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2300;
+      bp.Q.value = 0.42;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 4300;
+      lp.Q.value = 0.3;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(bp).connect(lp);
+      let tail = lp;
+      if (ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        lp.connect(p);
+        tail = p;
+        this._lfo(0.083, 0.42, p.pan, 0);
+        this._lfo(0.034, 0.2, p.pan, 0);
+      }
+      tail.connect(g).connect(this._valleyBus);
+      src.start();
+      this._valleyGrassGain = g;
+    }
+
     // wind gains: weather raises the existing wind + breeze beds
     this._windBase = this.windGain.gain.value;
     this._breezeBase = breezeGain.gain.value;
@@ -391,6 +483,8 @@ export class Ambience {
     this.nextChimeTime = now + 5.5;
     this.nextHornTime = now + 9.0;
     this.nextBellTime = now + 6.0;
+    this.nextValleyChime = now + 1.4;
+    this.nextValleyBird = now + 2.2;
     this.chordIndex = 0;
     this.ready = true;
   }
@@ -614,9 +708,14 @@ export class Ambience {
     // 耳机听歌：雨声基本保持（只轻收 8%），风声 / 铺底 / 风铃压低，让雨声托着音乐
     this.headphoneLevel += (this.headphoneTarget - this.headphoneLevel) * 0.03;
     const hp = this.headphoneLevel;
+    // 去有风的地方：城市层（雨 / 风 / 江 / 铺底 / 风铃 / 夜枭）整体淡出，把声音让给风谷
+    this.windyLevel += (this.windyTarget - this.windyLevel) * 0.035;
+    if (this.windyLevel < 0.0005) this.windyLevel = 0;
+    const wy = this.windyLevel;
+    const cityK = 1 - wy * 0.97;
     const gustMul = 0.72 + Math.max(0, gust) * 0.28; // 阵风让风声底噪一起一伏
     if (this.rainGain) {
-      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.35 * (1 - ind * 0.34) * (1 - hp * 0.08), now, 0.4);
+      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.35 * (1 - ind * 0.34) * (1 - hp * 0.08) * cityK, now, 0.4);
     }
     // 雨势起伏：几组慢波叠在一起，像真的雨一阵密一阵疏；阵风会让雨脚更碎更响一点
     const swell = Math.max(
@@ -627,18 +726,18 @@ export class Ambience {
     const gustK = Math.min(1.5, Math.max(0.4, gust));
     if (this._rainBedGain) {
       // 远处雨幕：稳稳托底，随雨势轻微涨落
-      this._rainBedGain.gain.setTargetAtTime(0.54 * (0.84 + 0.16 * swell) * (1 - ind * 0.3), now, 0.35);
+      this._rainBedGain.gain.setTargetAtTime(0.54 * (0.84 + 0.16 * swell) * (1 - ind * 0.3) * cityK, now, 0.35);
     }
     if (this._rainBodyGain) {
-      this._rainBodyGain.gain.setTargetAtTime(0.22 * (0.8 + 0.2 * swell) * (1 - ind * 0.25), now, 0.5);
+      this._rainBodyGain.gain.setTargetAtTime(0.22 * (0.8 + 0.2 * swell) * (1 - ind * 0.25) * cityK, now, 0.5);
     }
     if (this._rainMidGain) {
       // 中景雨帘：起伏比远雨更明显
-      this._rainMidGain.gain.setTargetAtTime(0.33 * (0.58 + 0.42 * swell) * (1 - ind * 0.5), now, 0.35);
+      this._rainMidGain.gain.setTargetAtTime(0.33 * (0.58 + 0.42 * swell) * (1 - ind * 0.5) * cityK, now, 0.35);
     }
     if (this._rainPatGain) {
       // 近处雨点：最敏感的一层，雨势大的时候「啪嗒啪嗒」密起来，小雨时退成很轻的沙沙
-      this._rainPatGain.gain.setTargetAtTime(0.4 * (0.42 + 0.58 * swell) * (0.82 + gustK * 0.16) * (1 - ind * 0.78), now, 0.3);
+      this._rainPatGain.gain.setTargetAtTime(0.4 * (0.42 + 0.58 * swell) * (0.82 + gustK * 0.16) * (1 - ind * 0.78) * cityK, now, 0.3);
     }
     if (this._rainPatFilter) {
       // 屋里：清脆的雨点声闷成一层的屋顶鼓点；雨大时音色略微变亮但不刺耳
@@ -651,50 +750,75 @@ export class Ambience {
       this._rainMidFilter.frequency.setTargetAtTime(Math.max(450, 1070 + swell * 190 - ind * 500), now, 0.8);
     }
     // 零星的近处滴水 / 檐下水珠：随机音高和左右位置的小水点，让雨声不只是「一片噪声」
-    if (this.rainLevel > 0.06 && now > this.nextDripTime) {
+    if (this.rainLevel > 0.06 && wy < 0.5 && now > this.nextDripTime) {
       const dens = Math.max(0.12, Math.min(1.1, this.rainLevel * (0.68 + (swell - 0.7) * 0.75) + (gust - 1) * 0.18));
       this._scheduleRainDrip(now + 0.025 + Math.random() * 0.05, dens);
       const gap = Math.max(0.045, 0.25 - dens * 0.17) * (0.45 + Math.random() * 1.15);
       this.nextDripTime = now + gap;
     }
     if (this.windGain && this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.34), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.34) * cityK, now, 0.6);
     }
     if (this._breezeGain && this._breezeBase !== undefined) {
-      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 3.0) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.4), now, 0.6);
+      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 3.0) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.4) * cityK, now, 0.6);
     }
     if (this._windHowlGain && this._windHowlFilter) {
       // 阵风呼啸：风越大、阵风越猛，中频风啸越明显；屋里闷掉一半
       const wl = this.windLevel;
       const g = Math.max(0, gust - 0.82);
       const indoor = 1 - ind * 0.55;
-      this._windHowlGain.gain.setTargetAtTime((0.003 + wl * wl * 0.075 * (0.3 + g * 1.8)) * indoor * (1 - hp * 0.55), now, 0.55);
+      this._windHowlGain.gain.setTargetAtTime((0.003 + wl * wl * 0.075 * (0.3 + g * 1.8)) * indoor * (1 - hp * 0.55) * cityK, now, 0.55);
       this._windHowlFilter.frequency.setTargetAtTime(360 + wl * 300 + g * 500, now, 0.7);
     }
     // 夜色：人声铺底与风铃退后半步，河水声更清、风更低——安静带一点孤独
     this.nightLevel += (this.nightTarget - this.nightLevel) * 0.015;
     const nl = this.nightLevel;
     if (this._padBase !== null) {
-      this.padBus.gain.setTargetAtTime(this._padBase * (1 - nl * 0.55) * (1 - hp * 0.62), now, 1.2);
+      this.padBus.gain.setTargetAtTime(this._padBase * (1 - nl * 0.55) * (1 - hp * 0.62) * cityK, now, 1.2);
     }
     if (this._chimeBase !== null) {
-      this.chimeBus.gain.setTargetAtTime(this._chimeBase * (1 - nl * 0.45) * (1 - hp * 0.58), now, 1.2);
+      this.chimeBus.gain.setTargetAtTime(this._chimeBase * (1 - nl * 0.45) * (1 - hp * 0.58) * cityK, now, 1.2);
     }
     if (this._riverBase !== undefined) {
-      this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35) * (1 - hp * 0.18), now, 1.2);
+      this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35) * (1 - hp * 0.18) * cityK, now, 1.2);
     }
     if (this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - nl * 0.22) * (1 - ind * 0.5) * (1 - hp * 0.34), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - nl * 0.22) * (1 - ind * 0.5) * (1 - hp * 0.34) * cityK, now, 0.6);
     }
     // 夜枭：深夜偶尔一声远远的「呜——呜」
-    if (nl > 0.45 && now > this.nextOwlTime) {
+    if (nl * cityK > 0.45 && now > this.nextOwlTime) {
       this._scheduleOwl(now + 0.1);
       this.nextOwlTime = now + 28 + Math.random() * 44;
     }
     // 摇橹声：夜渔船划过时节奏性的吱呀水声（音量随夜色抬升）
-    if (nl > 0.25 && now > this.nextOarTime) {
+    if (nl * cityK > 0.25 && now > this.nextOarTime) {
       this._scheduleOar(now + 0.1);
       this.nextOarTime = now + 3.4 + Math.random() * 3.4;
+    }
+
+    // 去有风的地方：谷风 / 高空风 / 草叶沙沙随慢波起伏，配极轻的风铃与几声鸟鸣
+    if (wy > 0.002 && this._valleyBus) {
+      const vsw = 0.8 + 0.2 * Math.sin(now * 0.31 + 0.4) + 0.13 * Math.sin(now * 0.73 + 1.8) + 0.07 * Math.sin(now * 1.6 + 3.2);
+      const vw = clamp(vsw, 0.35, 1.3);
+      this.valleySwell = vw;
+      if (this._valleyWindGain) this._valleyWindGain.gain.setTargetAtTime(0.34 * wy * (0.6 + 0.4 * vw), now, 0.8);
+      if (this._valleyAirGain) this._valleyAirGain.gain.setTargetAtTime(0.16 * wy * (0.5 + 0.5 * vw), now, 0.9);
+      if (this._valleyGrassGain) {
+        const gustK2 = Math.max(0, 0.22 + 0.78 * Math.max(0, vw - 0.45));
+        this._valleyGrassGain.gain.setTargetAtTime(0.105 * wy * gustK2, now, 0.55);
+      }
+      if (wy > 0.3 && now > this.nextValleyChime) {
+        this._scheduleValleyChime(now + 0.08, wy);
+        this.nextValleyChime = now + 2.4 + Math.random() * 3.8;
+      }
+      if (wy > 0.3 && now > this.nextValleyBird) {
+        this._scheduleValleyBird(now + 0.05 + Math.random() * 0.15, wy);
+        this.nextValleyBird = now + 3.0 + Math.random() * 5.2;
+      }
+    } else if (this._valleyWindGain) {
+      this._valleyWindGain.gain.setTargetAtTime(0, now, 0.5);
+      if (this._valleyAirGain) this._valleyAirGain.gain.setTargetAtTime(0, now, 0.5);
+      if (this._valleyGrassGain) this._valleyGrassGain.gain.setTargetAtTime(0, now, 0.5);
     }
   }
 
@@ -711,6 +835,47 @@ export class Ambience {
    */
   setHeadphones(k) {
     this.headphoneTarget = Math.max(0, Math.min(1, Number(k) || 0));
+  }
+
+  /**
+   * 去有风的地方：0..1。风谷打开时城市环境声淡出，谷风 / 草叶 / 轻风铃 / 鸟鸣淡入；
+   * 暂停时给 0.35 让风轻一点。离开风谷后设回 0，城市声音原样回来。
+   */
+  setWindy(k) {
+    this.windyTarget = Math.max(0, Math.min(1, Number(k) || 0));
+  }
+
+  /** 山谷里偶尔几声很轻的风铃（D 大调五声音阶），像风碰响了谁家门檐下的铃。 */
+  _scheduleValleyChime(at, level = 1) {
+    const notes = [74, 76, 78, 81, 83, 86];
+    const n = Math.random() < 0.32 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const note = notes[Math.floor(Math.random() * notes.length)];
+      const f = midiToHz(note);
+      const t = at + i * (0.36 + Math.random() * 0.3);
+      this._blip(t, f, 2.2, { gain: 0.022 * level * (i ? 0.7 : 1), attack: 0.09, bus: this._valleyBus });
+      this._blip(t, f * 2, 1.4, { gain: 0.006 * level, attack: 0.06, bus: this._valleyBus });
+    }
+  }
+
+  /** 山谷里的几声鸟鸣：短促的滑音，左右随机。 */
+  _scheduleValleyBird(at, level = 1) {
+    const n = 2 + Math.floor(Math.random() * 3);
+    const base = 1900 + Math.random() * 1500;
+    const pan = (Math.random() * 2 - 1) * 0.7;
+    let t = at;
+    for (let i = 0; i < n; i++) {
+      const f = base * (1 + (Math.random() - 0.5) * 0.24);
+      this._blip(t, f, 0.07 + Math.random() * 0.08, {
+        type: 'sine',
+        gain: (0.011 + Math.random() * 0.011) * level,
+        slide: (Math.random() < 0.5 ? -1 : 1) * (320 + Math.random() * 520),
+        attack: 0.006,
+        pan,
+        bus: this._valleyBus,
+      });
+      t += 0.07 + Math.random() * 0.07;
+    }
   }
 
   /**

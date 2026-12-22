@@ -292,6 +292,32 @@ body.state-walk.state-drag:not(.dragging) #look-ui { opacity: 1; }
 .btn-rain-toggle.is-on { border-color: rgba(126, 224, 228, 0.65); background: rgba(14, 58, 72, 0.6); color: #e6fdfc; }
 .btn-rain-toggle.is-on .btn-glyph { background: rgba(126, 224, 228, 0.24); color: #d6fbf8; border-color: rgba(126, 224, 228, 0.6); }
 
+/* 去有风的地方：菜单 / 暂停里的绿色入口按钮 */
+.btn-windy {
+  flex-basis: 100%;
+  background:
+    radial-gradient(120% 190% at 8% 0%, rgba(255, 231, 150, 0.3), transparent 46%),
+    linear-gradient(120deg, rgba(20, 66, 46, 0.92) 0%, rgba(32, 96, 62, 0.88) 52%, rgba(72, 126, 64, 0.86) 100%);
+  border: 1px solid rgba(213, 236, 148, 0.46);
+  color: #f7ffe8;
+  box-shadow: 0 14px 38px rgba(8, 30, 20, 0.45), inset 0 1px 0 rgba(240, 255, 210, 0.26);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.btn-windy .btn-glyph { background: rgba(255, 230, 150, 0.16); color: #ffe9a8; border: 1px solid rgba(255, 230, 150, 0.42); }
+.btn-windy .btn-text small { opacity: 0.82; }
+.btn-windy:hover {
+  transform: translateY(-2px);
+  border-color: rgba(244, 250, 190, 0.85);
+  background:
+    radial-gradient(120% 190% at 8% 0%, rgba(255, 238, 168, 0.4), transparent 48%),
+    linear-gradient(120deg, rgba(24, 80, 54, 0.96) 0%, rgba(40, 116, 72, 0.92) 52%, rgba(88, 146, 72, 0.9) 100%);
+  box-shadow: 0 18px 50px rgba(64, 130, 70, 0.45), inset 0 1px 0 rgba(250, 255, 226, 0.36);
+}
+.btn-windy:active { transform: translateY(0) scale(0.99); }
+.btn-windy-toggle.is-on { border-color: rgba(213, 236, 148, 0.65); background: rgba(24, 74, 48, 0.65); color: #f7ffe8; }
+.btn-windy-toggle.is-on .btn-glyph { background: rgba(255, 230, 150, 0.24); color: #ffe9a8; border-color: rgba(255, 230, 150, 0.6); }
+
 .keyhints {
   list-style: none;
   display: flex;
@@ -364,7 +390,8 @@ kbd {
 /* ---- pause ---- */
 .pause {
   display: grid;
-  place-items: center;
+  place-items: safe center;
+  overflow-y: auto;
   padding: 24px;
   background: radial-gradient(ellipse at 50% 45%, rgba(24, 12, 42, 0.68), rgba(9, 4, 18, 0.86));
   backdrop-filter: blur(7px);
@@ -972,6 +999,202 @@ body.rain-night-on .weather-icon { color: #9ff0ee; }
   background: rgba(220, 235, 255, 0.34);
 }
 /* ---------------------------------------------------------------- */
+/* 去有风的地方 · 电影感字幕 / 章节卡 / 四时色板                       */
+/* ---------------------------------------------------------------- */
+
+body.valley-on #vignette { opacity: 0 !important; }
+body.valley-on #hud { display: none !important; }
+body.valley-on #joy { display: none !important; }
+body.valley-on .look-ui { display: none !important; }
+
+.valley-ui {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.55s ease, visibility 0.55s ease;
+  font-family: var(--font-sans);
+  color: #fff;
+  overflow: hidden;
+}
+.valley-ui.show { opacity: 1; visibility: visible; }
+.valley-ui.ui-hidden > * { opacity: 0 !important; pointer-events: none !important; transition: none !important; }
+
+/* 开场标题卡 */
+.valley-title {
+  position: absolute;
+  left: 50%;
+  top: 17%;
+  transform: translate(-50%, 8px);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.9s ease, transform 0.9s ease;
+  text-shadow: 0 3px 22px rgba(20, 44, 40, 0.55), 0 1px 0 rgba(22, 40, 38, 0.5);
+  white-space: nowrap;
+}
+.valley-title.show { opacity: 1; transform: translate(-50%, 0); }
+.vt-kicker { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: 0.34em; color: #ffe8a8; margin-bottom: 10px; }
+.valley-title h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: clamp(38px, 5vw, 72px);
+  letter-spacing: 0.18em;
+  color: #fffdf5;
+  padding-left: 0.18em;
+}
+.valley-title p { margin: 12px 0 0; font-size: clamp(12px, 1.1vw, 15px); letter-spacing: 0.24em; color: rgba(255, 252, 238, 0.88); }
+
+/* 左上角章节胶囊（参考片样式：深蓝黑圆角 + 金色小胶囊徽章） */
+.valley-chapter {
+  position: absolute;
+  left: clamp(16px, 3vw, 54px);
+  top: clamp(16px, 4.4vh, 44px);
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 20px 5px 6px;
+  border-radius: 999px;
+  background: rgba(27, 33, 54, 0.92);
+  box-shadow: 0 10px 28px rgba(12, 20, 32, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity 0.45s ease, transform 0.45s ease;
+  max-width: 76vw;
+}
+.valley-ui.chapter-in .valley-chapter { opacity: 1; transform: none; }
+.vc-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f7d17a, #eeb956);
+  color: #2b2416;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.vc-label { font-size: clamp(12.5px, 1.12vw, 15px); font-weight: 600; letter-spacing: 0.06em; color: #f7f9ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 右侧深色场景卡片 */
+.valley-card {
+  position: absolute;
+  right: clamp(16px, 3.4vw, 54px);
+  top: clamp(16px, 4.8vh, 48px);
+  width: min(336px, 28vw);
+  padding: 17px 21px 17px;
+  border-radius: 14px;
+  background: rgba(27, 33, 54, 0.92);
+  box-shadow: 0 18px 44px rgba(10, 18, 32, 0.32);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity 0.5s ease, transform 0.5s ease, top 0.35s ease;
+  pointer-events: none;
+}
+.valley-ui.chapter-in .valley-card.show { opacity: 1; transform: none; }
+.valley-ui.pal-visible .valley-card { top: calc(clamp(16px, 4.8vh, 48px) + 58px); }
+.vc-card-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #eec36b; margin-bottom: 7px; }
+.valley-card h3 { margin: 0 0 12px; font-size: clamp(17px, 1.55vw, 21px); font-weight: 700; letter-spacing: 0.03em; color: #ffffff; line-height: 1.35; }
+.valley-card ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.valley-card li { position: relative; padding-left: 16px; font-size: 12.5px; line-height: 1.6; letter-spacing: 0.02em; color: rgba(238, 243, 255, 0.92); }
+.valley-card li::before { content: "◆"; position: absolute; left: 0; top: 1px; font-size: 8px; color: #eec36b; line-height: 20px; }
+
+/* 底部字幕：参考片那种白字 + 黑描边 + 柔和投影 */
+.valley-sub {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(24px, 4.8vh, 50px);
+  transform: translate(-50%, 8px);
+  width: max-content;
+  max-width: 88vw;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  font-size: clamp(17px, 2vw, 28px);
+  font-weight: 800;
+  letter-spacing: 0.035em;
+  line-height: 1.42;
+  color: #ffffff;
+  -webkit-text-stroke: 0.55px rgba(22, 26, 40, 0.78);
+  paint-order: stroke fill;
+  text-shadow:
+    0 2px 0 rgba(18, 22, 34, 0.92),
+    0 0 5px rgba(14, 18, 28, 0.9),
+    0 3px 14px rgba(8, 12, 22, 0.62);
+}
+.valley-sub.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* 四时色板（FINALE 或手动切色板时出现在右上） */
+.valley-palettes {
+  position: absolute;
+  right: clamp(16px, 3.4vw, 54px);
+  top: clamp(16px, 4.8vh, 48px);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: rgba(27, 33, 54, 0.92);
+  box-shadow: 0 12px 32px rgba(10, 18, 32, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  pointer-events: none;
+  max-width: 92vw;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.valley-palettes.show { opacity: 1; transform: none; pointer-events: auto; }
+.valley-palettes button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: rgba(236, 242, 255, 0.76);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.valley-palettes button:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.valley-palettes button.active { color: #fff; background: rgba(255, 255, 255, 0.15); box-shadow: inset 0 0 0 1px rgba(255, 222, 160, 0.5); }
+.vp-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.32); }
+.vp-noon { background: #7ec8ff; }
+.vp-afternoon { background: #b3e08a; }
+.vp-golden { background: #ffc16b; }
+.vp-sunset { background: #ff8f8c; }
+
+.valley-hint {
+  position: absolute;
+  right: clamp(14px, 2.4vw, 36px);
+  bottom: clamp(8px, 1.8vh, 18px);
+  max-width: 68vw;
+  text-align: right;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.68);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.valley-fade { position: absolute; inset: 0; background: #fffdf2; opacity: 0; pointer-events: none; }
+
+/* ---------------------------------------------------------------- */
 /* responsive                                                        */
 /* ---------------------------------------------------------------- */
 
@@ -988,6 +1211,14 @@ body.rain-night-on .weather-icon { color: #9ff0ee; }
   .journal { top: 58px; max-width: 48vw; }
   .journal-latest { font-size: 10px; }
   .phone-ui { width: 150px; right: 12px; bottom: 92px; }
+  .valley-card { width: min(250px, 42vw); padding: 12px 14px; }
+  .valley-card li { font-size: 11px; line-height: 1.5; }
+  .valley-card h3 { font-size: 15px; margin-bottom: 8px; }
+  .vc-card-kicker { font-size: 9px; }
+  .valley-hint { display: none; }
+  .valley-sub { font-size: clamp(15px, 4.2vw, 21px); bottom: 22px; }
+  .valley-palettes button { font-size: 10px; padding: 5px 8px; }
+  .valley-ui.pal-visible .valley-card { top: calc(clamp(16px, 4.8vh, 48px) + 92px); }
 }
 
 @media (max-width: 560px) {
@@ -997,6 +1228,24 @@ body.rain-night-on .weather-icon { color: #9ff0ee; }
   .hud-top { padding: 14px 16px; }
   .progress { padding: 7px 13px; }
   .retry-hint { white-space: normal; width: max-content; max-width: 86vw; text-align: center; }
+  /* 风谷 UI：窄屏上改成纵向排布——章节胶囊占顶行，卡片 / 色板条从第二行开始 */
+  .valley-chapter { left: 12px; top: 12px; padding: 4px 14px 4px 5px; gap: 8px; max-width: calc(100vw - 24px); }
+  .vc-badge { padding: 3px 10px; font-size: 11px; }
+  .vc-label { font-size: 12px; }
+  .valley-card { right: 12px; top: 54px; width: min(262px, calc(100vw - 24px)); padding: 11px 13px; }
+  .valley-card h3 { font-size: 14.5px; margin-bottom: 7px; }
+  .valley-card li { font-size: 11px; line-height: 1.5; }
+  .valley-card ul { gap: 5px; }
+  .vc-card-kicker { font-size: 8.5px; margin-bottom: 5px; letter-spacing: 0.1em; }
+  .valley-palettes { right: 12px; top: 54px; max-width: calc(100vw - 24px); flex-wrap: nowrap; padding: 4px 5px; gap: 1px; }
+  .valley-palettes button { padding: 4px 6px; font-size: 9.5px; gap: 4px; letter-spacing: 0; }
+  .vp-dot { width: 7px; height: 7px; }
+  .valley-ui.pal-visible .valley-card { top: 94px; }
+  .valley-title { top: 42%; max-width: 92vw; }
+  .valley-title h2 { font-size: clamp(30px, 9vw, 44px); letter-spacing: 0.12em; padding-left: 0.12em; }
+  .valley-title p { font-size: 11px; letter-spacing: 0.12em; white-space: normal; }
+  .vt-kicker { font-size: 9.5px; letter-spacing: 0.22em; }
+  .valley-sub { max-width: 92vw; }
 }
 
 /* 笔记本 / 1024×600 等矮视口：把标题与暂停面板收紧，保证三个入口按钮都在首屏内 */

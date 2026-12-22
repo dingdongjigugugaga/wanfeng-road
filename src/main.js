@@ -12,6 +12,7 @@ import { createWeather } from './weather.js';
 import { createNightSky } from './nightsky.js';
 import { createRainNight, RAIN_NIGHT_START } from './rainNight.js';
 import { createPhoneMusic } from './phoneMusic.js';
+import { createWindyValley } from './windyValley.js';
 import { LAYOUT, AUTO_STROLL_POINTS, zoneAt, groundHeight, insideShop, SOUTH_SHOPS } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -159,9 +160,16 @@ const state = {
   rainNight: 0,
   // 雨夜 · 手机 + 耳机听歌（P 键）：歌曲独立淡入淡出，雨声保留
   phoneOpen: false,
+  // 去有风的地方（V 键 / 标题按钮 / 暂停菜单）：独立吉卜力风山谷，六章自动电影镜头
+  valleyOn: false,
+  valleyPaused: false,
+  valleyFrom: 'menu', // menu | walk | auto
+  valleyUiHidden: false,
 };
 
-let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather, nightsky, rainNight, phoneMusic;
+let renderer, scene, camera, composer, bloomPass, gradePass, renderPass, world, audio, timer, weather, nightsky, rainNight, phoneMusic, valley;
+let valleyClock = 0;
+let pauseDefaults = null;
 const hearts = [];
 let heartTex = null;
 
@@ -1086,7 +1094,7 @@ function onPointerLockChange() {
   } else {
     const wasLocked = state.locked;
     state.locked = false;
-    if (wasLocked && (state.mode === 'walk')) {
+    if (wasLocked && state.mode === 'walk' && !state.valleyOn) {
       pause();
     }
   }
@@ -1273,6 +1281,226 @@ function backToTitle() {
   showEl(els.menu);
 }
 
+/* ------------------------------------------------------------------ */
+/* 去有风的地方 · WINDY VALLEY 模式                                     */
+/* ------------------------------------------------------------------ */
+
+function initPauseDefaults() {
+  if (pauseDefaults) return;
+  const $ = (id) => document.getElementById(id);
+  const btn = (id) => document.getElementById(id);
+  pauseDefaults = {
+    clock: $('pause-clock')?.textContent ?? '18:42',
+    h2: document.querySelector('#pause h2')?.textContent ?? '歇一会儿',
+    loc: $('pause-loc')?.textContent ?? '晚风路',
+    resumeB: btn('btn-resume')?.querySelector('.btn-text b')?.textContent ?? '继续漫步',
+    resumeSmall: btn('btn-resume')?.querySelector('.btn-text small')?.textContent ?? 'Esc 或点击继续',
+    titleB: btn('btn-title')?.querySelector('.btn-text b')?.textContent ?? '回到标题',
+    titleSmall: btn('btn-title')?.querySelector('.btn-text small')?.textContent ?? '重新出发',
+    windySub: $('pause-windy-sub')?.textContent ?? '绿野晚霞 · 草海、积雨云与风车',
+    tip: document.querySelector('.pause-tip')?.innerHTML ?? '',
+  };
+}
+
+/** 暂停面板：普通暂停是晚风路按钮；在风谷里暂停时改成「风停了一会儿」+ 离开风谷 / 回到标题。 */
+function configurePauseUI(forValley) {
+  initPauseDefaults();
+  const $ = (id) => document.getElementById(id);
+  const setText = (el, text) => {
+    if (el && el.textContent !== text) el.textContent = text;
+  };
+  const clock = $('pause-clock');
+  const h2 = document.querySelector('#pause h2');
+  const loc = $('pause-loc');
+  const resumeB = $('btn-resume')?.querySelector('.btn-text b');
+  const resumeSmall = $('btn-resume')?.querySelector('.btn-text small');
+  const titleB = $('btn-title')?.querySelector('.btn-text b');
+  const titleSmall = $('btn-title')?.querySelector('.btn-text small');
+  const autoBtn = $('btn-pause-auto');
+  const rainBtn = $('btn-pause-rain');
+  const windyBtn = $('btn-pause-windy');
+  const windyB = windyBtn?.querySelector('.btn-text b');
+  const windySub = $('pause-windy-sub');
+  const tip = document.querySelector('.pause-tip');
+  if (forValley) {
+    setText(clock, 'WINDY VALLEY');
+    setText(h2, '风停了一会儿');
+    setText(loc, '去有风的地方');
+    setText(resumeB, '继续吹风');
+    setText(resumeSmall, 'Esc 或点击继续');
+    // 风谷暂停时把城市专属按钮收起（.hidden 只透明不占位，这里用 display 彻底隐藏）
+    if (autoBtn) { autoBtn.classList.add('hidden'); autoBtn.style.display = 'none'; }
+    if (rainBtn) { rainBtn.classList.add('hidden'); rainBtn.style.display = 'none'; }
+    if (windyBtn) {
+      windyBtn.classList.remove('hidden');
+      windyBtn.classList.add('is-on');
+    }
+    setText(windyB, '离开风谷');
+    setText(windySub, '回到刚才的晚风路');
+    setText(titleB, '回到标题');
+    setText(titleSmall, '从标题页重新出发');
+    if (tip) {
+      tip.innerHTML =
+        '风谷里镜头会自己慢慢走，六章一轮约 100 秒：<kbd>←</kbd> <kbd>→</kbd> 切换章节，<kbd>1</kbd>–<kbd>4</kbd> 切换四时色板（正午 / 午后 / 黄金 / 日落），<kbd>空格</kbd> 暂停 / 继续，<kbd>H</kbd> 隐藏字幕与卡片，<kbd>V</kbd> 或 <kbd>Esc</kbd> 暂停后可离开风谷。回到晚风路时雨夜、位置和手账都会原样保留。';
+    }
+  } else {
+    setText(clock, pauseDefaults.clock);
+    setText(h2, pauseDefaults.h2);
+    setText(loc, pauseDefaults.loc);
+    setText(resumeB, pauseDefaults.resumeB);
+    setText(resumeSmall, pauseDefaults.resumeSmall);
+    if (autoBtn) { autoBtn.classList.remove('hidden'); autoBtn.style.display = ''; }
+    if (rainBtn) { rainBtn.classList.remove('hidden'); rainBtn.style.display = ''; }
+    if (windyBtn) {
+      windyBtn.classList.remove('hidden', 'is-on');
+    }
+    setText(windyB, '去有风的地方');
+    setText(windySub, pauseDefaults.windySub);
+    setText(titleB, pauseDefaults.titleB);
+    setText(titleSmall, pauseDefaults.titleSmall);
+    if (tip) tip.innerHTML = pauseDefaults.tip;
+  }
+}
+
+/** 进入「去有风的地方」。fromMode 可以是 menu / walk / auto（从暂停菜单进时传暂停前的模式）。 */
+function enterValley(fromMode) {
+  if (!valley || state.valleyOn) return;
+  const from = fromMode === 'walk' || fromMode === 'auto' ? fromMode : 'menu';
+  initPauseDefaults();
+  if (state.phoneOpen) setPhoneMusic(false, { silent: true });
+  // 先手动清掉锁定状态再退出指针锁定，避免 onPointerLockChange 把城市里的 pause() 触发出来
+  state.locked = false;
+  state.wantLock = false;
+  clearTimeout(lockTimer);
+  lockTimer = 0;
+  if (document.pointerLockElement === els.canvas) document.exitPointerLock();
+  state.keys.clear();
+  state.dragging = false;
+  resetFreeLook();
+  hideEl(els.retryHint);
+  document.body.classList.remove('state-drag', 'dragging');
+  if (els.journal) els.journal.classList.remove('open');
+  state.fallback = false;
+  state.valleyOn = true;
+  state.valleyPaused = false;
+  state.valleyFrom = from;
+  state.valleyUiHidden = false;
+  document.body.classList.add('valley-on');
+  hideEl(els.menu);
+  hideEl(els.pause);
+  hideEl(els.hud);
+  hideEl(els.modePill);
+  hideEl(els.retryHint);
+  els.toast.classList.remove('show');
+  if (els.joy) els.joy.classList.add('hidden');
+  configurePauseUI(false);
+  setMode(from); // 记录「回来时去哪个模式」，风谷里不走 updateWalk / updateAuto
+  if (els.joy) els.joy.classList.add('hidden');
+  valleyClock = 0;
+  valley.start();
+  if (audio) {
+    audio.setWindy(1);
+    if (state.soundOn) audio.enable().then(() => syncSoundUI());
+    else syncSoundUI();
+  }
+}
+
+/** 暂停风谷：不退出风谷，只把暂停面板切成风谷版本。 */
+function valleyPause() {
+  if (!state.valleyOn || state.valleyPaused) return;
+  state.valleyPaused = true;
+  valley?.setPaused(true);
+  configurePauseUI(true);
+  setMode('paused');
+  if (els.pauseLoc) els.pauseLoc.textContent = '去有风的地方';
+  showEl(els.pause);
+}
+
+function valleyResume() {
+  if (!state.valleyOn || !state.valleyPaused) return;
+  hideEl(els.pause);
+  state.valleyPaused = false;
+  valley?.setPaused(false);
+  setMode(state.valleyFrom);
+  if (audio && state.soundOn) audio.enable().then(() => syncSoundUI());
+}
+
+/** 离开风谷。target='menu' 回标题；'return' 回进入前的晚风路模式（位置 / 雨夜状态原样保留）。 */
+function leaveValley(target = 'return') {
+  if (!state.valleyOn) return;
+  state.valleyOn = false;
+  state.valleyPaused = false;
+  state.valleyUiHidden = false;
+  valley?.stop();
+  if (audio) audio.setWindy(0);
+  document.body.classList.remove('valley-on');
+  hideEl(els.pause);
+  configurePauseUI(false);
+  if (gradePass) {
+    gradePass.uniforms.uVignette.value = 0.28;
+    gradePass.uniforms.uRainNight.value = state.rainNightOn ? state.rainNight : 0;
+  }
+  if (target === 'menu' || state.valleyFrom === 'menu') {
+    state.valleyFrom = 'menu';
+    backToTitle();
+    return;
+  }
+  const from = state.valleyFrom;
+  hideEl(els.menu);
+  hideEl(els.pause);
+  showEl(els.hud);
+  if (from === 'auto') {
+    showEl(els.modePill);
+    setMode('auto');
+    if (isCoarse) els.joy.classList.add('hidden');
+  } else {
+    els.modePill.classList.add('hidden');
+    setMode('walk');
+    updateZone(true);
+    updateProgress();
+    if (state.soundOn) audio.enable().then(() => syncSoundUI());
+    if (!isCoarse) requestLock();
+    else setFallbackDrag();
+  }
+  state.zoneId = '';
+  updateWeatherLabel();
+}
+
+function handleValleyKey(e) {
+  if (e.code === 'KeyM') {
+    toggleSound();
+    return;
+  }
+  if (e.code === 'KeyV') {
+    e.preventDefault?.();
+    if (state.valleyPaused) valleyResume();
+    leaveValley('return');
+    return;
+  }
+  if (e.code === 'Escape' || e.code === 'Space') {
+    e.preventDefault?.();
+    if (state.valleyPaused) valleyResume();
+    else valleyPause();
+    return;
+  }
+  if (e.code === 'KeyH') {
+    state.valleyUiHidden = !state.valleyUiHidden;
+    valley?.setUiHidden(state.valleyUiHidden);
+    e.preventDefault?.();
+    return;
+  }
+  if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+    e.preventDefault?.();
+    if (valley && !state.valleyPaused) valley.nextChapter(state.elapsed, e.code === 'ArrowRight' ? 1 : -1);
+    return;
+  }
+  if (/^Digit[1-4]$/.test(e.code) || /^Numpad[1-4]$/.test(e.code)) {
+    const n = Number(e.code.slice(-1)) - 1;
+    if (valley) valley.setPalette(n, true);
+    e.preventDefault?.();
+  }
+}
+
 /** Take over from auto-stroll into manual walking. */
 function takeoverWalk() {
   if (state.mode !== 'auto') return;
@@ -1296,6 +1524,17 @@ const MOVE_KEYS = new Set([
 function onKeyDown(e) {
   if (e.repeat) {
     if (MOVE_KEYS.has(e.code) || e.code === 'Space') e.preventDefault?.();
+    return;
+  }
+  if (state.valleyOn) {
+    handleValleyKey(e);
+    return;
+  }
+  if (e.code === 'KeyV') {
+    if (state.mode === 'menu') enterValley('menu');
+    else if (state.mode === 'walk' || state.mode === 'auto') enterValley(state.mode);
+    else if (state.mode === 'paused') enterValley(state.pausedFrom || 'walk');
+    e.preventDefault?.();
     return;
   }
   if (e.code === 'KeyM') {
@@ -1483,6 +1722,7 @@ function onMouseMove(e) {
 }
 
 function onCanvasPointerDown(e) {
+  if (state.valleyOn) return;
   if (e.pointerType === 'touch') {
     if (state.mode === 'auto') {
       takeoverWalk();
@@ -1624,9 +1864,23 @@ function bindEvents() {
   const btnPauseRain = $('btn-pause-rain');
   if (btnPauseRain) {
     btnPauseRain.addEventListener('click', () => {
-      if (state.mode !== 'paused') return;
+      if (state.mode !== 'paused' || state.valleyOn) return;
       applyRainNightMode(!state.rainNightOn);
       resumeFromPause();
+    });
+  }
+  initPauseDefaults();
+  const btnWindy = $('btn-windy');
+  if (btnWindy) btnWindy.addEventListener('click', () => enterValley('menu'));
+  const btnPauseWindy = $('btn-pause-windy');
+  if (btnPauseWindy) {
+    btnPauseWindy.addEventListener('click', () => {
+      if (state.valleyOn) {
+        leaveValley('return');
+        return;
+      }
+      if (state.mode !== 'paused') return;
+      enterValley(state.pausedFrom || 'walk');
     });
   }
   $('btn-sound').addEventListener('click', (e) => {
@@ -1634,9 +1888,12 @@ function bindEvents() {
     state.soundOn = !state.soundOn;
     setSound(state.soundOn, { gesture: true });
   });
-  $('btn-resume').addEventListener('click', resumeFromPause);
+  $('btn-resume').addEventListener('click', () => {
+    if (state.valleyOn) valleyResume();
+    else resumeFromPause();
+  });
   $('btn-pause-auto').addEventListener('click', () => {
-    if (state.mode !== 'paused') return;
+    if (state.mode !== 'paused' || state.valleyOn) return;
     hideEl(els.pause);
     if (state.pausedFrom === 'auto') {
       resumeFromPause();
@@ -1644,7 +1901,10 @@ function bindEvents() {
       enterAuto({ fresh: false });
     }
   });
-  $('btn-title').addEventListener('click', backToTitle);
+  $('btn-title').addEventListener('click', () => {
+    if (state.valleyOn) leaveValley('menu');
+    else backToTitle();
+  });
 
   if (els.prompt) {
     els.prompt.addEventListener('click', (e) => {
@@ -1679,7 +1939,9 @@ function bindEvents() {
 
   // Pause overlay: clicking the dim background resumes
   els.pause.addEventListener('pointerdown', (e) => {
-    if (e.target === els.pause) resumeFromPause();
+    if (e.target !== els.pause) return;
+    if (state.valleyOn) valleyResume();
+    else resumeFromPause();
   });
 }
 
@@ -1876,6 +2138,28 @@ function update(dt) {
     const seatView = !!(state.seat && state.seat.kind === 'bench' && /^bench-\d+$/.test(state.seat.it.id || ''));
     if (world.railingGroup.visible === seatView) world.railingGroup.visible = !seatView;
   }
+  // 去有风的地方：独立风谷场景接管。风谷里暂停也保留自己的时间轴（冻结），不影响城市时间。
+  if (state.valleyOn && valley) {
+    if (!state.valleyPaused) valleyClock += dt;
+    const vr = valley.update(dt, valleyClock);
+    if (bloomPass) {
+      bloomPass.strength = 0.12;
+      bloomPass.radius = 0.32;
+      bloomPass.threshold = 0.96;
+    }
+    if (gradePass) {
+      gradePass.uniforms.uRainNight.value = 0;
+      gradePass.uniforms.uFlash.value = 0;
+      gradePass.uniforms.uVignette.value = 0.12;
+    }
+    if (renderer) renderer.toneMappingExposure = vr.exposure;
+    if (audio) {
+      audio.setWindy(state.valleyPaused ? 0.35 : 1);
+      audio.update();
+    }
+    if (phoneMusic) phoneMusic.update(dt);
+    return;
+  }
   if (state.mode === 'menu' || state.mode === 'loading') {
     updateAttractCamera(dt, t);
   } else if (state.mode === 'walk') {
@@ -1974,9 +2258,19 @@ function frame() {
   state.elapsed += dt;
 
   update(dt);
-  if (gradePass) gradePass.uniforms.uTime.value = state.elapsed;
-  // 湿地面倒影 pass（半分辨率、与河面反射错帧）：更新主相机矩阵后、进入后期之前渲染
-  if (world && world.wetGround) world.wetGround.beforeRender(scene, camera);
+  if (gradePass) gradePass.uniforms.uTime.value = state.valleyOn ? valleyClock : state.elapsed;
+  if (state.valleyOn && valley && renderPass) {
+    // 去有风的地方：用同一套后期管线渲染独立山谷场景
+    renderPass.scene = valley.scene;
+    renderPass.camera = valley.camera;
+  } else {
+    if (renderPass) {
+      renderPass.scene = scene;
+      renderPass.camera = camera;
+    }
+    // 湿地面倒影 pass（半分辨率、与河面反射错帧）：更新主相机矩阵后、进入后期之前渲染
+    if (world && world.wetGround) world.wetGround.beforeRender(scene, camera);
+  }
   renderer.info.reset();
   composer.render(dt);
 
@@ -2020,6 +2314,7 @@ function onResize() {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
+  if (valley) valley.setAspect(w / h);
 }
 
 function showFatal(msg) {
@@ -2094,7 +2389,8 @@ async function boot() {
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(pr);
   composer.setSize(w, h);
-  composer.addPass(new RenderPass(scene, camera));
+  renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
   bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.42, 0.9);
   composer.addPass(bloomPass);
   gradePass = new ShaderPass(GradeShader);
@@ -2144,6 +2440,8 @@ async function boot() {
   // 雨夜挂件（灯箱、货车、地面光带、撑伞 POV）也不进湿地面倒影，避免"倒影里再倒影"
   rainNight.group.traverse((o) => o.layers.set(1));
   if (rainNight.umbrella) rainNight.umbrella.traverse((o) => o.layers.set(1));
+  // 去有风的地方：独立吉卜力风山谷场景（含六章自动镜头、字幕卡、四时色板）
+  valley = createWindyValley({ width: window.innerWidth, height: window.innerHeight });
   timer = new THREE.Timer();
   timer.connect(document);
 
@@ -2322,8 +2620,39 @@ async function boot() {
     setAutoU(u) {
       state.autoU = ((u % 1) + 1) % 1;
     },
+    get valley() {
+      return {
+        on: state.valleyOn,
+        paused: state.valleyPaused,
+        from: state.valleyFrom,
+        uiHidden: state.valleyUiHidden,
+        ...(valley ? valley.info() : {}),
+      };
+    },
+    setValley(on) {
+      if (on) {
+        if (!state.valleyOn) enterValley(state.mode === 'paused' ? state.pausedFrom || 'walk' : state.mode);
+      } else if (state.valleyOn) {
+        leaveValley('return');
+      }
+      return { on: state.valleyOn, paused: state.valleyPaused, from: state.valleyFrom };
+    },
+    valleyPalette(i, manual = true) {
+      if (valley) valley.setPalette(i, manual);
+      return valley ? valley.info() : null;
+    },
+    valleyChapter(i) {
+      if (valley) valley.setChapter(i, state.elapsed);
+      return valley ? valley.info() : null;
+    },
+    valleyPause(p = true) {
+      if (!state.valleyOn) return null;
+      if (p) valleyPause();
+      else valleyResume();
+      return { paused: state.valleyPaused, mode: state.mode };
+    },
     get snapshots() {
-      return { scene, camera, renderer, composer, bloomPass, gradePass, world, curve, curveLen, rainNight, weather, nightsky, audio, state, phoneMusic };
+      return { scene, camera, renderer, composer, bloomPass, gradePass, renderPass, world, curve, curveLen, rainNight, weather, nightsky, audio, state, phoneMusic, valley };
     },
   };
 
