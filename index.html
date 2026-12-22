@@ -51,6 +51,7 @@
           <li><kbd>M</kbd><span>环境声</span></li>
           <li><kbd>Y</kbd><span>换夜色</span></li>
           <li><kbd>N</kbd><span>雨夜模式</span></li>
+          <li><kbd>P</kbd><span>手机听歌</span></li>
           <li><kbd>Esc</kbd><span>暂停</span></li>
         </ul>
       </div>
@@ -86,7 +87,7 @@
             <span class="btn-text"><b>回到标题</b><small>重新出发</small></span>
           </button>
         </div>
-        <p class="pause-tip">按 <kbd>F</kbd> 与长椅、店铺、摩天轮、小猫互动；走到单车或电动车旁按 <kbd>F</kbd> 骑上去（<kbd>Shift</kbd> 全速），过望江桥就是城外野甸；<kbd>B</kbd> 按车铃；天气会自己慢慢变，大多时候在下雨，风一阵一阵的；<kbd>N</kbd> 进入 / 退出雨夜模式（暴雨深夜、撑伞 POV、WANFENG 24H 灯箱、湿路倒影与经过的黑色小货车）；<kbd>Y</kbd> 换夜色（自动 → 蓝调 → 深夜 → 黄昏——蓝调时刻粉紫晚霞与靛蓝星空同框，最惊艳；深夜有银河、月亮和流星雨，抬头看流星许愿，江心还有一点渔火）；<kbd>J</kbd> 翻开晚风手账。若浏览器或内嵌预览不允许锁定鼠标，会自动切换为自由视角：移动鼠标转向（越靠边越快、回到中心圆环停下），按住左键可精细拖动；触屏按住画面拖动即可。按 <kbd>H</kbd> 隐藏界面。</p>
+        <p class="pause-tip">按 <kbd>F</kbd> 与长椅、店铺、摩天轮、小猫互动；走到单车或电动车旁按 <kbd>F</kbd> 骑上去（<kbd>Shift</kbd> 全速），过望江桥就是城外野甸；<kbd>B</kbd> 按车铃；天气会自己慢慢变，大多时候在下雨，风一阵一阵的；<kbd>N</kbd> 进入 / 退出雨夜模式（暴雨深夜、撑伞 POV、WANFENG 24H 灯箱、湿路倒影与经过的黑色小货车）；雨夜里按 <kbd>P</kbd> 掏出手机戴上耳机听《东京不太热》（雨声不会消失，风声和铺底轻轻让位给音乐）；<kbd>Y</kbd> 换夜色（自动 → 蓝调 → 深夜 → 黄昏——蓝调时刻粉紫晚霞与靛蓝星空同框，最惊艳；深夜有银河、月亮和流星雨，抬头看流星许愿，江心还有一点渔火）；<kbd>J</kbd> 翻开晚风手账。若浏览器或内嵌预览不允许锁定鼠标，会自动切换为自由视角：移动鼠标转向（越靠边越快、回到中心圆环停下），按住左键可精细拖动；触屏按住画面拖动即可。按 <kbd>H</kbd> 隐藏界面。</p>
       </div>
     </section>
 
@@ -106,6 +107,7 @@
           <span class="hud-hint"><kbd>F</kbd> 互动</span>
           <span class="hud-hint"><kbd>J</kbd> 手账</span>
           <span class="hud-hint"><kbd>N</kbd> 雨夜</span>
+          <span class="hud-hint"><kbd>P</kbd> 耳机</span>
           <span class="hud-hint"><kbd>H</kbd> 界面</span>
           <span class="hud-hint"><kbd>Esc</kbd> 暂停</span>
         </div>
@@ -156,6 +158,75 @@
         <div class="toast-sub" id="toast-sub"></div>
       </div>
       <div id="retry-hint" class="retry-hint hidden">移动鼠标转向（越靠边越快）· 按住左键可精细拖动 · WASD 行走</div>
+    </div>
+
+    <!-- 雨夜 · 手机 + 耳机听歌（P 键，挂在 #hud 之外：隐藏 HUD 时仍保留手机画面） -->
+    <div id="phone-ui" class="phone-ui" aria-hidden="true">
+      <svg class="phone-wire" viewBox="0 0 200 140" aria-hidden="true">
+        <path d="M22 10 C 96 52, 30 92, 92 108 S 168 112, 190 136" fill="none" stroke="rgba(214,228,255,0.7)" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+      <div class="phone-device">
+        <div class="phone-notch" aria-hidden="true"></div>
+        <div class="phone-screen">
+          <div class="phone-status">
+            <span>23:47</span>
+            <span class="phone-buds">
+              <svg viewBox="0 0 30 16" width="18" height="10" aria-hidden="true">
+                <path d="M4.5 11.5a4 4 0 1 1 5.8-3.5v4.2M25.5 4.5a4 4 0 1 0-5.8 3.5v-4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                <circle cx="4.6" cy="11.2" r="2.5" fill="currentColor"/><circle cx="25.4" cy="4.8" r="2.5" fill="currentColor"/>
+              </svg>
+              耳机
+            </span>
+          </div>
+          <div class="phone-art" aria-hidden="true">
+            <svg viewBox="0 0 120 120" preserveAspectRatio="xMidYMid slice">
+              <defs>
+                <linearGradient id="ph-bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#0b1e36"/><stop offset=".55" stop-color="#173552"/><stop offset="1" stop-color="#3a2a4a"/>
+                </linearGradient>
+                <linearGradient id="ph-win" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#ffd89b"/><stop offset="1" stop-color="#e98f5c"/>
+                </linearGradient>
+                <radialGradient id="ph-glow" cx=".5" cy=".5" r=".5">
+                  <stop offset="0" stop-color="#ffd49a" stop-opacity=".6"/><stop offset="1" stop-color="#ffd49a" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <rect width="120" height="120" fill="url(#ph-bg)"/>
+              <circle cx="84" cy="42" r="36" fill="url(#ph-glow)"/>
+              <g opacity=".86" fill="#08111f">
+                <rect x="0" y="64" width="24" height="56"/><rect x="27" y="52" width="20" height="68"/>
+                <rect x="80" y="58" width="18" height="62"/><rect x="100" y="46" width="20" height="74"/>
+              </g>
+              <g fill="url(#ph-win)">
+                <rect x="32" y="60" width="4" height="6"/><rect x="39" y="60" width="4" height="6"/>
+                <rect x="4" y="72" width="4" height="6"/><rect x="12" y="72" width="4" height="6"/>
+                <rect x="84" y="66" width="4" height="5"/><rect x="104" y="55" width="4" height="6"/><rect x="112" y="68" width="4" height="6"/>
+              </g>
+              <g stroke="#bfe0ff" stroke-width="1.2" stroke-linecap="round" opacity=".55">
+                <path d="M18 14l-5 16M44 8l-6 19M70 16l-5 15M96 8l-6 18M112 22l-5 15M26 36l-4 12M86 38l-4 12"/>
+              </g>
+              <g transform="translate(22 78)">
+                <rect width="76" height="30" rx="5" fill="#f1e3c9" opacity=".94"/>
+                <rect x="5" y="5" width="66" height="12" rx="2" fill="#24364b"/>
+                <circle cx="22" cy="11" r="4.2" fill="#e9b26b"/><circle cx="54" cy="11" r="4.2" fill="#e9b26b"/>
+                <rect x="28" y="9.2" width="20" height="3.6" rx="1.8" fill="#102030"/>
+                <path d="M12 30l5-8h42l5 8" fill="#d9c6a5"/>
+              </g>
+            </svg>
+          </div>
+          <div class="phone-meta">
+            <b>东京不太热</b>
+            <span>翻唱 · 封茗囧菌</span>
+          </div>
+          <div class="phone-bar"><i id="phone-fill"></i></div>
+          <div class="phone-times"><span id="phone-cur">0:00</span><span id="phone-dur">3:45</span></div>
+          <div class="phone-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="phone-note" id="phone-note">正在连接耳机…</div>
+          <button id="phone-pick" class="phone-pick" type="button">从本机选择音频文件</button>
+          <input id="phone-file" type="file" accept="audio/*" hidden>
+          <div class="phone-home" aria-hidden="true"></div>
+        </div>
+      </div>
     </div>
 
     <!-- 触屏摇杆 -->

@@ -55,6 +55,9 @@ export class Ambience {
     this._nightCritterBase = null;
     this.nextOwlTime = 0;
     this.nextOarTime = 0;
+    // 雨夜手机 + 耳机：0..1，雨声留在前景，风声 / 铺底 / 风铃让位给音乐
+    this.headphoneLevel = 0;
+    this.headphoneTarget = 0;
   }
 
   get state() {
@@ -504,42 +507,45 @@ export class Ambience {
     this.indoorLevel += (this.indoorTarget - this.indoorLevel) * 0.02;
     const ind = this.indoorLevel;
     const gust = this.gustLevel;
+    // 耳机听歌：雨声基本保持（只轻收 8%），风声 / 铺底 / 风铃压低，让雨声托着音乐
+    this.headphoneLevel += (this.headphoneTarget - this.headphoneLevel) * 0.03;
+    const hp = this.headphoneLevel;
     const gustMul = 0.72 + Math.max(0, gust) * 0.28; // 阵风让风声底噪一起一伏
     if (this.rainGain) {
-      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.35 * (1 - ind * 0.34), now, 0.4);
+      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.35 * (1 - ind * 0.34) * (1 - hp * 0.08), now, 0.4);
     }
     if (this._rainPatFilter) {
       // 屋里：清脆的雨点声闷成一层的屋顶鼓点
       this._rainPatFilter.frequency.setTargetAtTime(2600 - ind * 1750, now, 0.5);
     }
     if (this.windGain && this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - ind * 0.5), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.34), now, 0.6);
     }
     if (this._breezeGain && this._breezeBase !== undefined) {
-      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 3.0) * gustMul * (1 - ind * 0.5), now, 0.6);
+      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 3.0) * gustMul * (1 - ind * 0.5) * (1 - hp * 0.4), now, 0.6);
     }
     if (this._windHowlGain && this._windHowlFilter) {
       // 阵风呼啸：风越大、阵风越猛，中频风啸越明显；屋里闷掉一半
       const wl = this.windLevel;
       const g = Math.max(0, gust - 0.82);
       const indoor = 1 - ind * 0.55;
-      this._windHowlGain.gain.setTargetAtTime((0.003 + wl * wl * 0.075 * (0.3 + g * 1.8)) * indoor, now, 0.55);
+      this._windHowlGain.gain.setTargetAtTime((0.003 + wl * wl * 0.075 * (0.3 + g * 1.8)) * indoor * (1 - hp * 0.55), now, 0.55);
       this._windHowlFilter.frequency.setTargetAtTime(360 + wl * 300 + g * 500, now, 0.7);
     }
     // 夜色：人声铺底与风铃退后半步，河水声更清、风更低——安静带一点孤独
     this.nightLevel += (this.nightTarget - this.nightLevel) * 0.015;
     const nl = this.nightLevel;
     if (this._padBase !== null) {
-      this.padBus.gain.setTargetAtTime(this._padBase * (1 - nl * 0.55), now, 1.2);
+      this.padBus.gain.setTargetAtTime(this._padBase * (1 - nl * 0.55) * (1 - hp * 0.62), now, 1.2);
     }
     if (this._chimeBase !== null) {
-      this.chimeBus.gain.setTargetAtTime(this._chimeBase * (1 - nl * 0.45), now, 1.2);
+      this.chimeBus.gain.setTargetAtTime(this._chimeBase * (1 - nl * 0.45) * (1 - hp * 0.58), now, 1.2);
     }
     if (this._riverBase !== undefined) {
-      this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35), now, 1.2);
+      this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35) * (1 - hp * 0.18), now, 1.2);
     }
     if (this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - nl * 0.22) * (1 - ind * 0.5), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - nl * 0.22) * (1 - ind * 0.5) * (1 - hp * 0.34), now, 0.6);
     }
     // 夜枭：深夜偶尔一声远远的「呜——呜」
     if (nl > 0.45 && now > this.nextOwlTime) {
@@ -558,6 +564,14 @@ export class Ambience {
    */
   setNight(night) {
     this.nightTarget = night;
+  }
+
+  /**
+   * 雨夜手机 + 耳机听歌程度（0..1）：雨声留在前景（只轻收 8%），
+   * 风声 / 阵风呼啸 / 铺底和弦 / 风铃 / 江水压低，把中频让给耳机里的歌。
+   */
+  setHeadphones(k) {
+    this.headphoneTarget = Math.max(0, Math.min(1, Number(k) || 0));
   }
 
   /** 深夜远处的一声夜枭，两拍低鸣，空旷而轻。 */

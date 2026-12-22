@@ -11,6 +11,7 @@ import { Ambience } from './audio.js';
 import { createWeather } from './weather.js';
 import { createNightSky } from './nightsky.js';
 import { createRainNight, RAIN_NIGHT_START } from './rainNight.js';
+import { createPhoneMusic } from './phoneMusic.js';
 import { LAYOUT, AUTO_STROLL_POINTS, zoneAt, groundHeight, insideShop, SOUTH_SHOPS } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -156,9 +157,11 @@ const state = {
   // 雨夜模式（WANFENG 24H）：N 键 / 标题「雨夜漫步」/ 暂停菜单切换
   rainNightOn: false,
   rainNight: 0,
+  // 雨夜 · 手机 + 耳机听歌（P 键）：歌曲独立淡入淡出，雨声保留
+  phoneOpen: false,
 };
 
-let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather, nightsky, rainNight;
+let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather, nightsky, rainNight, phoneMusic;
 const hearts = [];
 let heartTex = null;
 
@@ -367,6 +370,8 @@ function applyRainNightMode(on, { silent = false, snap = false } = {}) {
   const next = Boolean(on);
   if (state.rainNightOn === next && !snap) return;
   state.rainNightOn = next;
+  // 离开雨夜模式时自动把手机收好、耳机音乐淡出（雨声恢复原样）
+  if (!next && state.phoneOpen) setPhoneMusic(false, { silent: true });
   if (weather) {
     weather.setRainNight(next ? 1 : 0);
     if (next) weather.setMode('storm', { snap });
@@ -982,6 +987,8 @@ async function setSound(on, { gesture = false } = {}) {
     audio.disable();
     state.soundOn = false;
   }
+  // 耳机里的歌跟随全局声音开关：M 静音时音乐也淡出暂停，再按 M 继续
+  if (phoneMusic) phoneMusic.setMuted(!state.soundOn);
   syncSoundUI();
 }
 
@@ -1107,6 +1114,43 @@ function enterWalk({ fresh = false, autoFirst = false, fromAuto = false } = {}) 
   else syncSoundUI();
   if (!isCoarse) requestLock();
   else setFallbackDrag();
+}
+
+/**
+ * 雨夜 · 手机 + 耳机听歌（P 键）：
+ * 开 → 手机从右下角滑出，耳机里放《东京不太热》（封茗囧菌翻唱），雨声保留（-8%），风声 / 铺底 / 风铃让位；
+ * 关 → 手机收起、歌曲淡出。离开雨夜模式或回到标题时自动收起。
+ */
+function setPhoneMusic(on, { silent = false } = {}) {
+  const next = Boolean(on);
+  if (next === state.phoneOpen) return next;
+  if (next) {
+    if (!state.rainNightOn) {
+      if (!silent) showToast({ label: '雨夜才听歌', sub: '先按 N 进入雨夜模式，再按 P 掏出手机戴上耳机' });
+      return false;
+    }
+    state.phoneOpen = true;
+    if (!state.soundOn) state.soundOn = true;
+    if (audio) {
+      audio.enable().then(() => {
+        syncSoundUI();
+        if (phoneMusic) phoneMusic.setMuted(false);
+      });
+      audio.setHeadphones(1);
+    }
+    if (phoneMusic) {
+      phoneMusic.setMuted(false);
+      phoneMusic.open();
+    }
+    if (!silent) showToast({ label: '耳机已连接', sub: '《东京不太热》— 封茗囧菌 · 雨声会一直陪着你' });
+  } else {
+    state.phoneOpen = false;
+    if (phoneMusic) phoneMusic.close();
+    if (audio) audio.setHeadphones(0);
+    if (!silent) showToast({ label: '手机收好', sub: '耳机里的歌停了，雨还在下' });
+  }
+  document.body.classList.toggle('phone-open', state.phoneOpen);
+  return state.phoneOpen;
 }
 
 /** 标题页「雨夜漫步」：暴雨深夜 + 撑伞 POV，直接落在晚风路老街左侧人行道，面朝 WANFENG 灯箱。 */
@@ -1265,6 +1309,14 @@ function onKeyDown(e) {
       e.preventDefault?.();
     } else if (state.mode === 'walk' || state.mode === 'auto') {
       applyRainNightMode(!state.rainNightOn);
+      e.preventDefault?.();
+    }
+    return;
+  }
+  if (e.code === 'KeyP') {
+    if (state.mode === 'walk' || state.mode === 'auto') {
+      if (!state.rainNightOn) showToast({ label: '雨夜才听歌', sub: '先按 N 进入雨夜模式，再按 P 掏出手机戴上耳机' });
+      else setPhoneMusic(!state.phoneOpen);
       e.preventDefault?.();
     }
     return;
@@ -1850,6 +1902,7 @@ function update(dt) {
     if (state.mode !== 'menu' && state.mode !== 'loading') updateWeatherLabel();
   }
   audio.update();
+  if (phoneMusic) phoneMusic.update(dt);
 
   if (state.mode === 'walk' || state.mode === 'auto' || state.mode === 'paused') {
     updateZone();
@@ -2031,6 +2084,8 @@ async function boot() {
   composer.addPass(new OutputPass());
 
   audio = new Ambience();
+  // 雨夜手机 + 耳机听歌：独立歌曲淡入淡出，和环境声混在一起（雨声保留）
+  phoneMusic = createPhoneMusic();
   // 天气系统：雨 / 风 / 雷，全程随机演变（雨天居多、风不停），接管天色、雾、灯光与部分音效
   weather = createWeather(scene, {
     sky: world.sky,
@@ -2100,6 +2155,13 @@ async function boot() {
     },
     get audioState() {
       return { enabled: audio.enabled, state: audio.state, soundOn: state.soundOn };
+    },
+    get phone() {
+      return { on: state.phoneOpen, ...(phoneMusic ? phoneMusic.info() : {}) };
+    },
+    setPhone(on) {
+      setPhoneMusic(Boolean(on), { silent: true });
+      return { on: state.phoneOpen, ...(phoneMusic ? phoneMusic.info() : {}) };
     },
     get renderInfo() {
       return {
@@ -2238,7 +2300,7 @@ async function boot() {
       state.autoU = ((u % 1) + 1) % 1;
     },
     get snapshots() {
-      return { scene, camera, renderer, composer, bloomPass, gradePass, world, curve, curveLen, rainNight, weather, nightsky, audio, state };
+      return { scene, camera, renderer, composer, bloomPass, gradePass, world, curve, curveLen, rainNight, weather, nightsky, audio, state, phoneMusic };
     },
   };
 
