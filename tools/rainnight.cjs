@@ -43,6 +43,8 @@ const check = (name, ok, detail = '') => {
   check('撑伞 POV 已出现', s0.rn.umbrella === true && s0.rn.umbrellaK >= 0.8, `umbrellaK=${s0.rn.umbrellaK}`);
   check('入场点在晚风路老街灯箱前', Math.abs(s0.player.x + 8.5) < 0.05 && Math.abs(s0.player.z - 13.4) < 0.05, `x=${s0.player.x} z=${s0.player.z}`);
   check('WANFENG 灯箱存在', /WANFENG/.test(s0.rn.sign.text), s0.rn.sign.text);
+  const lock0 = await page.evaluate(() => ({ locked: window.__WANFENG__.locked, fallback: window.__WANFENG__.fallback, ple: Boolean(document.pointerLockElement) }));
+  check('雨夜漫步不锁定鼠标（自由视角）', !lock0.ple && lock0.fallback && !lock0.locked, JSON.stringify(lock0));
 
   await page.waitForTimeout(800);
   await page.screenshot({ path: path.join(outDir, 'rain-night-1-start.png') });

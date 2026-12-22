@@ -1093,7 +1093,7 @@ function onPointerLockError() {
 /* mode transitions                                                    */
 /* ------------------------------------------------------------------ */
 
-function enterWalk({ fresh = false, autoFirst = false, fromAuto = false } = {}) {
+function enterWalk({ fresh = false, autoFirst = false, fromAuto = false, lock = true } = {}) {
   if (fresh) resetPlayer();
   hideEl(els.menu);
   hideEl(els.pause);
@@ -1105,7 +1105,8 @@ function enterWalk({ fresh = false, autoFirst = false, fromAuto = false } = {}) 
   updateProgress();
   if (state.soundOn) audio.enable().then(() => syncSoundUI());
   else syncSoundUI();
-  if (!isCoarse) requestLock();
+  // 雨夜漫步默认不锁鼠标：自由视角（鼠标靠边转向 / 按住左键拖动环视），避免一进来就被锁住光标
+  if (lock && !isCoarse) requestLock();
   else setFallbackDrag();
 }
 
@@ -1120,7 +1121,7 @@ function enterRainNightWalk() {
   state.stepAccum = 0;
   state.zoneId = '';
   applyRainNightMode(true, { silent: true, snap: true });
-  enterWalk({ fresh: false, autoFirst: false });
+  enterWalk({ fresh: false, autoFirst: false, lock: false });
   showToast({ label: '雨夜 · 晚风商店 24H', sub: '撑伞往前走，看灯箱、湿路倒影和经过的小货车' });
 }
 
@@ -1202,7 +1203,7 @@ function resumeFromPause() {
     setMode('walk');
     updateZone(true);
     if (state.soundOn) audio.enable().then(() => syncSoundUI());
-    if (!isCoarse) requestLock();
+    if (!isCoarse && !state.rainNightOn) requestLock();
     else setFallbackDrag();
   }
 }
@@ -1237,7 +1238,8 @@ function takeoverWalk() {
   setMode('walk');
   state.zoneId = '';
   updateZone(true);
-  if (!isCoarse) requestLock();
+  // 雨夜模式默认保持自由视角；普通模式仍按原逻辑锁定鼠标
+  if (!isCoarse && !state.rainNightOn) requestLock();
   else setFallbackDrag();
 }
 
