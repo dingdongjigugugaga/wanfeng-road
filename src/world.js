@@ -243,6 +243,7 @@ function createGround(scene) {
   });
   const puddleGeo = new THREE.CircleGeometry(1, 26);
   const puddleRng = makeRng(1771);
+  const puddleMeshes = [];
   const puddles = [
     [-6.2, 4.2, 1.2, 2.4],
     [-1.2, -7.5, 1.0, 2.9],
@@ -262,6 +263,7 @@ function createGround(scene) {
     m.scale.set(sx, sz, 1);
     m.renderOrder = 1;
     g.add(m);
+    puddleMeshes.push(m);
   }
   const walkPuddles = [
     [2.15, -4.5, 0.75, 1.4],
@@ -276,7 +278,13 @@ function createGround(scene) {
     m.scale.set(sx, sz, 1);
     m.renderOrder = 4;
     g.add(m);
+    puddleMeshes.push(m);
   }
+
+  // 雨夜模式会直接调这些湿面材质（粗糙度、颜色、金属度、环境反射），统一挂到 ground 上
+  g.mats = { roadMat, crossMat, walkMat, walkSouthMat, walkLeft, walkLeftSouth, curbMat, puddleMat, paintMat };
+  g.dapples = [d1, d2, d3];
+  g.puddles = puddleMeshes;
 
   return g;
 }
@@ -340,7 +348,7 @@ export function createWorld(scene, renderer, camera) {
   };
 
   // ---- ground, water ----
-  createGround(scene);
+  const ground = createGround(scene);
 
   const water = createWater({
     scene,
@@ -391,6 +399,7 @@ export function createWorld(scene, renderer, camera) {
     sun,
     hemi,
     fill,
+    ground,
     windU,
     colliders,
     snackZ: buildings.snackZ,

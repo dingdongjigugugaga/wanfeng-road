@@ -4,12 +4,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { setMaxAnisotropy, clamp, damp, smoothstep } from './utils.js';
+import { setMaxAnisotropy, clamp, damp, smoothstep, lerp } from './utils.js';
 import { initHeroes } from './heroes.js';
 import { createWorld } from './world.js';
 import { Ambience } from './audio.js';
 import { createWeather } from './weather.js';
 import { createNightSky } from './nightsky.js';
+import { createRainNight, RAIN_NIGHT_START } from './rainNight.js';
 import { LAYOUT, AUTO_STROLL_POINTS, zoneAt, groundHeight, insideShop, SOUTH_SHOPS } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -152,9 +153,12 @@ const state = {
   nightToastShown: 0,
   showerToastAt: 0,
   wishCount: 0,
+  // 雨夜模式（WANFENG 24H）：N 键 / 标题「雨夜漫步」/ 暂停菜单切换
+  rainNightOn: false,
+  rainNight: 0,
 };
 
-let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather, nightsky;
+let renderer, scene, camera, composer, bloomPass, gradePass, world, audio, timer, weather, nightsky, rainNight;
 const hearts = [];
 let heartTex = null;
 
@@ -166,6 +170,7 @@ const GradeShader = {
     uTime: { value: 0 },
     uVignette: { value: 0.28 },
     uFlash: { value: 0 },
+    uRainNight: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -179,18 +184,29 @@ const GradeShader = {
     uniform float uTime;
     uniform float uVignette;
     uniform float uFlash;
+    uniform float uRainNight;
     varying vec2 vUv;
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
       // warm highlights, cool violet shadows
       c *= mix(vec3(0.95, 0.96, 1.09), vec3(1.055, 1.0, 0.945), smoothstep(0.015, 0.5, lum));
+      // 雨夜：冷蓝阴影 + 暖灯高光，轻微对比与细颗粒（成片雨夜质感）
+      if (uRainNight > 0.001) {
+        vec3 rc = max(c, 0.0);
+        float rl = dot(rc, vec3(0.2126, 0.7152, 0.0722));
+        rc *= mix(vec3(0.80, 0.92, 1.17), vec3(1.11, 1.0, 0.87), smoothstep(0.02, 0.6, rl));
+        rc = pow(rc, vec3(1.06));
+        float grain = fract(sin(dot(gl_FragCoord.xy + vec2(uTime * 57.0, uTime * 31.0), vec2(12.9898, 78.233))) * 43758.5453);
+        rc += (grain - 0.5) * 0.016;
+        c = mix(c, rc, uRainNight);
+      }
       // 天气：闪电亮帧（远处打雷时整幅短促发白）
       c += vec3(0.9, 0.95, 1.1) * uFlash;
-      // soft vignette
+      // soft vignette（雨夜稍微收暗一点四角）
       vec2 q = (vUv - 0.5) * vec2(1.04, 1.16);
       float v = smoothstep(0.86, 0.28, length(q));
-      c *= mix(1.0 - uVignette, 1.0, v);
+      c *= mix(1.0 - (uVignette + 0.1 * uRainNight), 1.0, v);
       gl_FragColor = vec4(max(c, 0.0), 1.0);
     }
   `,
@@ -305,28 +321,70 @@ function updateProgress() {
   els.pDot.style.left = `${(t * 100).toFixed(2)}%`;
 }
 
-const WEATHER_ICONS = { '晴': '✦', '微风': '〜', '细雨': '﹏', '大雨': '☂', '暴雨': '⚡' };
+const WEATHER_ICONS = { '晴': '✦', '微风': '〜', '细雨': '﹏', '大雨': '☂', '暴雨': '⚡', '雨夜': '☂' };
 
 function updateWeatherLabel() {
   if (!weather) return;
-  const label = weather.label();
-  if (label !== state.weatherLabel) {
-    state.weatherLabel = label;
+  const label = state.rainNightOn ? '雨夜' : weather.label();
+  const isNight = nightsky ? nightsky.nightValue() > 0.55 : false;
+  const icon = state.rainNightOn ? '☂' : (isNight ? '☾' : (WEATHER_ICONS[label] || '✦'));
+  const key = label + '|' + icon;
+  if (key !== state.weatherLabel) {
+    state.weatherLabel = key;
     els.weatherLabel.textContent = label;
-    els.weatherIcon.textContent = WEATHER_ICONS[label] || '✦';
-  }
-  // 深夜时图标换成弯月（天气标签不变）
-  if (nightsky) {
-    const isNight = nightsky.nightValue() > 0.55;
-    if (isNight !== state.nightIcon) {
-      state.nightIcon = isNight;
-      els.weatherIcon.textContent = isNight ? '☾' : (WEATHER_ICONS[label] || '✦');
-    }
+    els.weatherIcon.textContent = icon;
   }
   // 入夜后第一次走到 HUD 激活时，天气芯片淡入（不抢 toast 的戏）
   if (!state.weatherShown) {
     state.weatherShown = true;
     els.weatherChip.classList.add('show');
+  }
+}
+
+/** 同步雨夜模式相关的界面文字（标题 / 暂停菜单按钮、HUD 芯片）。 */
+function syncRainUi() {
+  const on = state.rainNightOn;
+  document.body.classList.toggle('rain-night-on', on);
+  const pBtn = $('btn-pause-rain');
+  if (pBtn) {
+    const b = pBtn.querySelector('b');
+    const sub = $('pause-rain-sub');
+    if (b) b.textContent = on ? '关闭雨夜模式' : '雨夜模式';
+    if (sub) sub.textContent = on ? '回到随机天气，夜色慢慢呼吸' : '暴雨深夜 · 撑伞看 WANFENG 灯箱';
+    pBtn.classList.toggle('is-on', on);
+  }
+  state.weatherLabel = '';
+  state.nightIcon = null;
+  updateWeatherLabel();
+}
+
+/**
+ * 雨夜模式开关：
+ * 开 → 锁暴雨 + 深夜，湿地面、灯箱、光晕、黑货车、撑伞 POV 一起淡入；
+ * 关 → 天气与夜色回到自动节奏。snap=true 时立刻生效（「雨夜漫步」一键直达用）。
+ */
+function applyRainNightMode(on, { silent = false, snap = false } = {}) {
+  const next = Boolean(on);
+  if (state.rainNightOn === next && !snap) return;
+  state.rainNightOn = next;
+  if (weather) {
+    weather.setRainNight(next ? 1 : 0);
+    if (next) weather.setMode('storm', { snap });
+    else weather.setMode('auto');
+  }
+  if (nightsky) {
+    if (next) nightsky.setNight(1, { snap });
+    else nightsky.setNight('auto');
+  }
+  if (rainNight) {
+    if (next) rainNight.resetVan();
+    if (snap) rainNight.snap();
+  }
+  if (snap) state.rainNight = next ? 1 : 0;
+  syncRainUi();
+  if (!silent) {
+    if (next) showToast({ label: '雨夜模式', sub: '暴雨深夜 · WANFENG 24H 灯箱亮了，黑货车正经过' });
+    else showToast({ label: '雨夜模式 · 关', sub: '天色回到自己的节奏，随机天气继续' });
   }
 }
 
@@ -1051,6 +1109,21 @@ function enterWalk({ fresh = false, autoFirst = false, fromAuto = false } = {}) 
   else setFallbackDrag();
 }
 
+/** 标题页「雨夜漫步」：暴雨深夜 + 撑伞 POV，直接落在晚风路老街左侧人行道，面朝 WANFENG 灯箱。 */
+function enterRainNightWalk() {
+  if (state.mode === 'paused') hideEl(els.pause);
+  resetPlayer();
+  state.pos.set(RAIN_NIGHT_START.x, 0, RAIN_NIGHT_START.z);
+  state.yaw = RAIN_NIGHT_START.yaw;
+  state.pitch = RAIN_NIGHT_START.pitch;
+  state.camY = groundY(RAIN_NIGHT_START.x, RAIN_NIGHT_START.z) + EYE;
+  state.stepAccum = 0;
+  state.zoneId = '';
+  applyRainNightMode(true, { silent: true, snap: true });
+  enterWalk({ fresh: false, autoFirst: false });
+  showToast({ label: '雨夜 · 晚风商店 24H', sub: '撑伞往前走，看灯箱、湿路倒影和经过的小货车' });
+}
+
 function nearestU(x, z) {
   let best = 0;
   let bestD = Infinity;
@@ -1113,6 +1186,7 @@ function pause() {
   hideEl(els.modePill);
   hideEl(els.retryHint);
   els.pauseLoc.textContent = zoneAt(state.pos.x, state.pos.z).label;
+  syncRainUi();
   setMode('paused');
   showEl(els.pause);
 }
@@ -1134,6 +1208,7 @@ function resumeFromPause() {
 }
 
 function backToTitle() {
+  if (state.rainNightOn) applyRainNightMode(false, { silent: true });
   state.keys.clear();
   state.dragging = false;
   resetFreeLook();
@@ -1183,8 +1258,20 @@ function onKeyDown(e) {
     toggleSound();
     return;
   }
+  if (e.code === 'KeyN') {
+    if (state.mode === 'walk' || state.mode === 'auto') {
+      applyRainNightMode(!state.rainNightOn);
+      e.preventDefault?.();
+    }
+    return;
+  }
   if (e.code === 'KeyY') {
     if (!nightsky) return;
+    if (state.rainNightOn) {
+      showToast({ label: '雨夜模式中', sub: '按 N 退出雨夜，再切换夜色' });
+      e.preventDefault?.();
+      return;
+    }
     const info = nightsky.info();
     const cur = info.auto ? 'auto' : info.mode;
     const next = cur === 'auto' ? 'blue' : cur === 'blue' ? 'night' : cur === 'night' ? 'dusk' : 'auto';
@@ -1466,6 +1553,16 @@ function bindEvents() {
 
   $('btn-start').addEventListener('click', () => enterWalk({ fresh: true, autoFirst: true }));
   $('btn-auto').addEventListener('click', () => enterAuto({ fresh: true }));
+  const btnRain = $('btn-rain');
+  if (btnRain) btnRain.addEventListener('click', () => enterRainNightWalk());
+  const btnPauseRain = $('btn-pause-rain');
+  if (btnPauseRain) {
+    btnPauseRain.addEventListener('click', () => {
+      if (state.mode !== 'paused') return;
+      applyRainNightMode(!state.rainNightOn);
+      resumeFromPause();
+    });
+  }
   $('btn-sound').addEventListener('click', (e) => {
     e.stopPropagation();
     state.soundOn = !state.soundOn;
@@ -1726,6 +1823,28 @@ function update(dt) {
   if (nightsky) {
     nightsky.update(dt, t, camera.position, { yaw: state.yaw, pitch: state.pitch });
   }
+  if (rainNight) {
+    // 雨夜模式：在天气 / 夜空之后叠加，保证深蓝雨夜不被暴雨的灰紫盖掉
+    const target = state.rainNightOn ? 1 : 0;
+    state.rainNight += (target - state.rainNight) * (1 - Math.exp(-dt * 1.7));
+    if (state.rainNight < 0.001) state.rainNight = 0;
+    const indoor = insideShop(camera.position.x, camera.position.y, camera.position.z) || Boolean(state.ride);
+    rainNight.update(dt, t, state.rainNight, {
+      indoor,
+      hideUmbrella: Boolean(state.bike) || Boolean(state.ride) || state.mode === 'menu' || state.mode === 'loading',
+      moving: state.moving,
+      stepPhase: state.stepAccum / 0.82,
+    });
+    const rn = state.rainNight;
+    if (bloomPass) {
+      bloomPass.strength = lerp(0.2, 0.46, rn);
+      bloomPass.radius = lerp(0.42, 0.5, rn);
+      bloomPass.threshold = lerp(0.9, 0.72, rn);
+    }
+    if (gradePass) gradePass.uniforms.uRainNight.value = rn;
+    if (renderer) renderer.toneMappingExposure = lerp(0.94, 0.96, rn);
+    if (state.mode !== 'menu' && state.mode !== 'loading') updateWeatherLabel();
+  }
   audio.update();
 
   if (state.mode === 'walk' || state.mode === 'auto' || state.mode === 'paused') {
@@ -1941,6 +2060,8 @@ async function boot() {
     audio,
     weather,
   });
+  // 雨夜模式：WANFENG 灯箱 / 暖光晕 / 湿路倒影 / 黑色小货车 / 撑伞 POV / 雨滴涟漪
+  rainNight = createRainNight(scene, renderer, camera, world);
   timer = new THREE.Timer();
   timer.connect(document);
 
@@ -2023,6 +2144,17 @@ async function boot() {
       if (nightsky) nightsky.setNight(v);
       return nightsky ? nightsky.info() : null;
     },
+    get rainNight() {
+      return {
+        on: state.rainNightOn,
+        factor: Math.round(state.rainNight * 1000) / 1000,
+        ...(rainNight ? rainNight.info() : {}),
+      };
+    },
+    setRainNight(on, snap = false) {
+      applyRainNightMode(on, { silent: true, snap: Boolean(snap) });
+      return { on: state.rainNightOn, factor: Math.round(state.rainNight * 1000) / 1000 };
+    },
     forceShower() {
       if (nightsky) nightsky.forceShower();
       return nightsky ? nightsky.info() : null;
@@ -2102,7 +2234,7 @@ async function boot() {
       state.autoU = ((u % 1) + 1) % 1;
     },
     get snapshots() {
-      return { scene, camera, renderer, composer, bloomPass, world, curve, curveLen };
+      return { scene, camera, renderer, composer, bloomPass, gradePass, world, curve, curveLen, rainNight, weather, nightsky, audio, state };
     },
   };
 
@@ -2115,6 +2247,10 @@ async function boot() {
   attractTime = 0;
   setMode('menu');
   showEl(els.menu);
+  // 直达链接：index.html?rain=1 或 #rain 直接进入雨夜漫步（方便分享 / 演示）
+  if (/(?:\?|&)rain=1\b/.test(window.location.search) || window.location.hash === '#rain') {
+    setTimeout(() => enterRainNightWalk(), 260);
+  }
   requestAnimationFrame(frame);
 }
 

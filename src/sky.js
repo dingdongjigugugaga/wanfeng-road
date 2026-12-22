@@ -26,6 +26,7 @@ uniform vec3 uCloudPeach;
 uniform float uDim;   // 天气：阴雨压暗 / 去饱和
 uniform float uCover; // 天气：额外云量
 uniform float uNight; // 夜色：0 黄昏 ⇄ 1 深夜（银河 / 月亮 / 星海）
+uniform float uRainNight; // 雨夜模式：整片天压成深靛蓝，去掉粉紫晚霞与地平线暖光
 
 varying vec3 vDir;
 
@@ -249,6 +250,16 @@ void main() {
   vec3 overcast = mix(vec3(lum), vec3(0.42, 0.44, 0.56), 0.3) * 0.82;
   col = mix(col, overcast, uDim);
 
+  // 雨夜模式：保留云层的明暗结构，但整片天重染成深靛蓝（像暴雨夜里被城市灯从下面映亮的云）
+  if (uRainNight > 0.001) {
+    float rl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float structure = clamp(rl * 2.2, 0.25, 2.4);
+    vec3 navy = mix(vec3(0.030, 0.048, 0.092), vec3(0.008, 0.015, 0.038), smoothstep(0.02, 0.55, y));
+    vec3 rainSky = navy * (0.55 + 0.75 * structure);
+    rainSky += vec3(0.050, 0.070, 0.108) * (1.0 - smoothstep(0.0, 0.13, y)) * (0.6 + 0.4 * structure);
+    col = mix(col, rainSky, uRainNight);
+  }
+
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -283,6 +294,7 @@ export function createSkyMaterial({ stars = true } = {}) {
     uDim: { value: 0 },
     uCover: { value: 0 },
     uNight: { value: 0 },
+    uRainNight: { value: 0 },
   };
   const material = new THREE.ShaderMaterial({
     name: 'DuskSky',

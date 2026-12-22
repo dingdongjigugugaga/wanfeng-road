@@ -266,6 +266,32 @@ body.state-walk.state-drag:not(.dragging) #look-ui { opacity: 1; }
 .btn-ghost .btn-glyph { background: rgba(255, 220, 210, 0.1); color: var(--peach); border: 1px solid rgba(255, 220, 210, 0.18); }
 .btn-ghost:hover { transform: translateY(-2px); background: rgba(48, 24, 66, 0.56); border-color: rgba(255, 214, 198, 0.42); }
 
+/* 雨夜漫步：标题页的暴雨深夜入口（一条深青蓝的湿玻璃按钮） */
+.btn-rain {
+  flex-basis: 100%;
+  background:
+    radial-gradient(120% 180% at 8% 0%, rgba(120, 226, 236, 0.26), transparent 46%),
+    linear-gradient(120deg, rgba(14, 34, 58, 0.9) 0%, rgba(13, 62, 78, 0.86) 55%, rgba(22, 86, 98, 0.82) 100%);
+  border: 1px solid rgba(126, 224, 228, 0.42);
+  color: #ecfeff;
+  box-shadow: 0 14px 38px rgba(3, 14, 26, 0.5), inset 0 1px 0 rgba(180, 240, 245, 0.24);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.btn-rain .btn-glyph { background: rgba(126, 224, 228, 0.16); color: #aef4f0; border: 1px solid rgba(126, 224, 228, 0.42); }
+.btn-rain .btn-text small { opacity: 0.8; }
+.btn-rain:hover {
+  transform: translateY(-2px);
+  border-color: rgba(170, 246, 246, 0.82);
+  background:
+    radial-gradient(120% 180% at 8% 0%, rgba(140, 236, 244, 0.34), transparent 48%),
+    linear-gradient(120deg, rgba(16, 42, 70, 0.95) 0%, rgba(15, 78, 94, 0.92) 55%, rgba(28, 102, 112, 0.88) 100%);
+  box-shadow: 0 18px 50px rgba(16, 112, 136, 0.45), inset 0 1px 0 rgba(210, 252, 252, 0.34);
+}
+.btn-rain:active { transform: translateY(0) scale(0.99); }
+.btn-rain-toggle.is-on { border-color: rgba(126, 224, 228, 0.65); background: rgba(14, 58, 72, 0.6); color: #e6fdfc; }
+.btn-rain-toggle.is-on .btn-glyph { background: rgba(126, 224, 228, 0.24); color: #d6fbf8; border-color: rgba(126, 224, 228, 0.6); }
+
 .keyhints {
   list-style: none;
   display: flex;
@@ -460,6 +486,13 @@ kbd {
 }
 .weather-chip.show { opacity: 1; transform: translateY(0); }
 .weather-icon { font-size: 12px; line-height: 1; color: #ffd9c2; }
+body.rain-night-on .weather-chip {
+  color: #c8f8f6;
+  border-color: rgba(126, 224, 228, 0.45);
+  background: rgba(8, 26, 38, 0.62);
+  box-shadow: 0 0 20px rgba(70, 190, 205, 0.22);
+}
+body.rain-night-on .weather-icon { color: #9ff0ee; }
 
 .hud-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .hud-hint {
@@ -757,6 +790,26 @@ kbd {
   .hud-top { padding: 14px 16px; }
   .progress { padding: 7px 13px; }
   .retry-hint { white-space: normal; width: max-content; max-width: 86vw; text-align: center; }
+}
+
+/* 笔记本 / 1024×600 等矮视口：把标题与暂停面板收紧，保证三个入口按钮都在首屏内 */
+@media (min-width: 881px) and (max-height: 760px) {
+  .menu { padding-top: 18px; padding-bottom: 54px; }
+  .title { margin: 10px 0 8px; }
+  .title-cn { font-size: clamp(58px, 12.5vh, 110px); }
+  .tagline { margin-bottom: 16px; line-height: 1.68; font-size: 14px; }
+  .actions { gap: 10px; }
+  .btn { padding: 10px 18px 10px 14px; }
+  .btn-glyph { width: 32px; height: 32px; flex-basis: 32px; font-size: 12px; }
+  .btn-text b { font-size: 15px; }
+  .btn-text small { font-size: 10.5px; }
+  .keyhints { margin-top: 14px; gap: 6px 16px; }
+  .pause-card { padding: 20px 28px 18px; }
+  .pause-card h2 { margin: 6px 0 2px; font-size: 34px; }
+  .pause-loc { margin-bottom: 12px; }
+  .pause-actions { gap: 8px; }
+  .pause-actions .btn { padding: 8px 16px 8px 12px; }
+  .pause-tip { margin-top: 12px; font-size: 11px; line-height: 1.55; }
 }
 
 @media (max-height: 560px) and (orientation: landscape) {

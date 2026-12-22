@@ -332,7 +332,9 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     nextSwitch: 0,
     nextThunder: 26 + Math.random() * 18,
     flash: 0,
+    rainNightTarget: 0,
   };
+  let rainNightK = 0; // 雨夜模式程度 0..1：雨丝更亮更直、水花更明显
 
   function nextDuration(key) {
     const [a, b] = (MODES[key] || MODES.clear).dur;
@@ -351,7 +353,7 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
   // 开场就落在雨里（不用手动切换，之后按转移权重随机走）
   applyMode(pickWeighted(START_MODES));
 
-  function setMode(mode) {
+  function setMode(mode, { snap = false } = {}) {
     if (mode === 'auto') {
       state.auto = true;
       applyMode(state.modeKey);
@@ -359,6 +361,18 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
       state.auto = false;
       applyMode(mode);
     }
+    if (snap) {
+      const target = MODES[state.modeKey] || MODES.clear;
+      cur.rain = target.rain;
+      cur.wind = target.wind;
+      cur.cloud = target.cloud;
+      cur.dim = target.dim;
+    }
+  }
+
+  /** 雨夜模式开关：0..1，由 main 平滑推进；只改雨丝 / 水花的观感，不改天气状态机。 */
+  function setRainNight(v) {
+    state.rainNightTarget = Math.max(0, Math.min(1, Number(v) || 0));
   }
 
   function update(dt, t, camPos) {
@@ -378,8 +392,11 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     cur.wind += (target.wind - cur.wind) * k;
     cur.cloud += (target.cloud - cur.cloud) * k;
     cur.dim += (target.dim - cur.dim) * k;
+    rainNightK += (state.rainNightTarget - rainNightK) * (1 - Math.exp(-dt * 2.0));
+    if (rainNightK < 0.001) rainNightK = 0;
 
     const r = cur.rain;
+    const rn = rainNightK;
     const w = cur.wind;
     const dim = cur.dim;
 
@@ -437,9 +454,10 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
       du.uBase.value.set(camPos.x, camPos.y - 1.55, camPos.z);
       // 风向慢慢摆、斜度跟着阵风变，雨丝一阵斜一阵直
       const windAng = SLANT_ANGLE + Math.sin(t * 0.061 + gustPh[3]) * 0.24 + Math.sin(t * 0.17 + gustPh[4]) * 0.11;
-      const slant = windNow * 0.46;
+      // 雨夜：像镜头里的夜雨一样更直、更亮
+      const slant = windNow * (0.46 - 0.16 * rn);
       du.uSlant.value.set(Math.cos(windAng) * slant, Math.sin(windAng) * slant);
-      du.uOpacity.value = (0.12 + r * 0.24) * open;
+      du.uOpacity.value = (0.12 + r * 0.24 + rn * 0.20) * open;
       const shown = Math.round(DROPS * (0.22 + 0.78 * rOut));
       drops.geometry.setDrawRange(0, shown * 2);
     }
@@ -449,7 +467,7 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     if (splashes.points.visible) {
       const su = splashes.points.material.uniforms;
       su.uTime.value = t;
-      su.uAlpha.value = (0.14 + r * 0.5) * open;
+      su.uAlpha.value = (0.14 + r * 0.5 + rn * 0.30) * open;
       su.uBase.value.set(camPos.x, camPos.z);
       splashes.update(camPos.x, camPos.z, groundY, r);
     }
@@ -521,6 +539,7 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     flash: () => state.flash,
     label: () => (MODES[state.modeKey] || MODES.clear).label,
     setMode,
+    setRainNight,
     rainInBox,
     info(debug = false) {
       const dr = drops.geometry.drawRange;
@@ -538,6 +557,7 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
         drops: drops.visible ? Math.round((dr.count || 0) / 2) : 0,
         splashes: splashes.points.visible ? SPLASHES : 0,
         indoor: Math.round(indoor * 100) / 100,
+        rainNight: Math.round(rainNightK * 100) / 100,
       };
       if (debug) {
         const b = rainInBox();

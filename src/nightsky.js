@@ -465,8 +465,8 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
       state.showerFlag = false;
       return f;
     },
-    /** 手动定夜：数字 0..1，或 'auto' 回到自动呼吸。 */
-    setNight(v) {
+    /** 手动定夜：数字 0..1，或 'auto' 回到自动呼吸。snap=true 时立刻生效（雨夜模式一键直达）。 */
+    setNight(v, { snap = false } = {}) {
       if (v === 'auto') {
         state.auto = true;
         return;
@@ -474,6 +474,7 @@ export function createNightSky(scene, { sky, sun, hemi, fill, water, groundY, au
       state.auto = false;
       state.target = Math.min(1, Math.max(0, Number(v) || 0));
       state.manual = state.target > 0.8 ? 'night' : state.target > 0.25 ? 'blue' : 'dusk';
+      if (snap) state.night = state.target;
     },
     forceShower() {
       startShower();
