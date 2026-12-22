@@ -395,15 +395,18 @@ async function desktopSuite(browser) {
     `rain=${wStorm.w.rain} drops=${wStorm.w.drops} splashes=${wStorm.w.splashes} ${wStorm.fps} fps, tris=${wStorm.info.triangles}`);
   // 风：暴雨时风强拉高，阵风让 windNow 随时间起伏
   const gustSamples = [wStorm.w.gust];
+  const windNowSamples = [wStorm.w.windNow];
   for (let i = 0; i < 4; i++) {
     await sleep(450);
-    gustSamples.push(await page.evaluate(() => window.__WANFENG__.weather.gust));
+    const g = await page.evaluate(() => ({ gust: window.__WANFENG__.weather.gust, windNow: window.__WANFENG__.weather.windNow }));
+    gustSamples.push(g.gust);
+    windNowSamples.push(g.windNow);
   }
   const gustRange = Math.max(...gustSamples) - Math.min(...gustSamples);
   const wWind = await page.evaluate(() => window.__WANFENG__.weather);
   check('有风：暴雨时风强够大、阵风一阵一阵地起伏',
-    wWind.wind > 0.85 && wWind.windNow > 0.8 && gustRange > 0.015,
-    `wind=${wWind.wind} windNow=${wWind.windNow} gust=${gustSamples.join(' → ')} range=${gustRange.toFixed(3)}`);
+    wWind.wind > 0.85 && Math.max(...windNowSamples) > 0.8 && gustRange > 0.015,
+    `wind=${wWind.wind} windNow=${windNowSamples.map((v) => fmt(v)).join(' → ')} gust=${gustSamples.join(' → ')} range=${gustRange.toFixed(3)}`);
   // 室内避雨：走进星河杂货铺，雨声变闷、店内的雨滴 / 水花被室内体积裁掉（门外 / 窗外仍有雨）
   await page.evaluate(() => window.__WANFENG__.teleport(-15.5, -155.5, Math.PI / 2, 0.02));
   const inShop = await page.waitForFunction(

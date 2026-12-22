@@ -80,17 +80,19 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(900);
   const before = await page.evaluate(() => ({ prompt: window.__WANFENG__.prompt, player: window.__WANFENG__.player }));
   check('走近新听雨座出现坐下提示', before.prompt.visible && before.prompt.target === 'bench-7' && before.prompt.label === '坐下赏河 · 听雨', JSON.stringify(before.prompt));
+  const beforeRail = await page.evaluate(() => ({ visible: window.__WANFENG__.snapshots.world.railingGroup.visible }));
   await page.keyboard.press('KeyF');
   await wait(900);
-  const seated = await page.evaluate(() => ({ seat: window.__WANFENG__.seat, prompt: window.__WANFENG__.prompt, player: window.__WANFENG__.player, journal: window.__WANFENG__.journal }));
+  const seated = await page.evaluate(() => ({ seat: window.__WANFENG__.seat, prompt: window.__WANFENG__.prompt, player: window.__WANFENG__.player, journal: window.__WANFENG__.journal, railVisible: window.__WANFENG__.snapshots.world.railingGroup.visible }));
   check('按 F 在新听雨座坐下（记账「在长椅坐下歇脚」）', seated.seat && seated.seat.kind === 'bench' && seated.seat.id === 'bench-7' && seated.journal.includes('bench'), JSON.stringify(seated.seat));
   check('坐姿镜头抬高并前移：石栏杆顶落到画面下方，视线整个越过栏杆', seated.player.camY >= 1.66 && seated.player.camY <= 1.76 && seated.player.pitch <= -0.14 && seated.player.x >= 8.2, `camY=${seated.player.camY.toFixed(2)} pitch=${seated.player.pitch.toFixed(2)} x=${seated.player.x.toFixed(2)}`);
+  check('坐下时近景石栏杆自动隐去（虚化掉栏杆，直接看河面）', beforeRail.visible === true && seated.railVisible === false, `坐前 railing.visible=${beforeRail.visible} → 坐后 ${seated.railVisible}`);
   await page.screenshot({ path: path.join(outDir, 'river-1-seated.png') });
   results.shots.push('river-1-seated.png');
   await page.keyboard.press('KeyF');
   await wait(700);
-  const stood = await page.evaluate(() => ({ seat: window.__WANFENG__.seat, player: window.__WANFENG__.player }));
-  check('再按 F 起身回到步道', stood.seat === null && Math.abs(stood.player.x - 7.07) < 0.35, `x=${stood.player.x.toFixed(2)} camY=${stood.player.camY.toFixed(2)}`);
+  const stood = await page.evaluate(() => ({ seat: window.__WANFENG__.seat, player: window.__WANFENG__.player, railVisible: window.__WANFENG__.snapshots.world.railingGroup.visible }));
+  check('再按 F 起身回到步道，石栏杆恢复', stood.seat === null && Math.abs(stood.player.x - 7.07) < 0.35 && stood.railVisible === true, `x=${stood.player.x.toFixed(2)} camY=${stood.player.camY.toFixed(2)} railing=${stood.railVisible}`);
 
   // 5) 雨夜里的临河听雨座：bench-9（z=-101.2）正对望江桥与江心
   await page.keyboard.press('KeyN');
@@ -103,10 +105,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(1000);
   const nightSeat = await page.evaluate(() => ({ seat: window.__WANFENG__.seat, player: window.__WANFENG__.player, rn: window.__WANFENG__.rainNight.on }));
   check('雨夜里也能在听雨座坐下赏河（bench-9）', nightSeat.rn && nightPrompt.target === 'bench-9' && nightSeat.seat && nightSeat.seat.id === 'bench-9' && nightSeat.player.pitch <= -0.1, `target=${nightPrompt.target} camY=${nightSeat.player.camY.toFixed(2)}`);
+  const nightRail = await page.evaluate(() => window.__WANFENG__.snapshots.world.railingGroup.visible);
+  check('雨夜坐听雨座时石栏杆同样隐去', nightSeat.rn && nightRail === false, `railing.visible=${nightRail}`);
   await page.screenshot({ path: path.join(outDir, 'river-2-seat-rain-night.png') });
   results.shots.push('river-2-seat-rain-night.png');
   await page.keyboard.press('KeyF');
-  await wait(500);
+  await wait(600);
+  const nightStoodRail = await page.evaluate(() => window.__WANFENG__.snapshots.world.railingGroup.visible);
+  check('雨夜起身后石栏杆恢复', nightStoodRail === true, `railing.visible=${nightStoodRail}`);
 
   // 6) 站姿临河全景 + 俯看水面（雨夜）
   await page.evaluate(() => window.__WANFENG__.teleport(5.6, -44, -1.25, 0.05));

@@ -1764,7 +1764,7 @@ function heroStyleInstances(geo, mat, list) {
 
 export function createProps(scene, assets, timeU) {
   const trees = buildTreesAndShrubs(scene, timeU, assets);
-  buildRailing(scene);
+  const railing = buildRailing(scene);
   const benches = buildBenches(scene);
   const lamps = buildLamps(scene, assets, timeU);
   const furniture = buildStreetFurniture(scene);
@@ -1894,6 +1894,7 @@ export function createProps(scene, assets, timeU) {
 
   return {
     colliders,
+    railingGroup: railing,
     bikes: streetLife.bikes,
     cats: streetLife.cats,
     interactables,

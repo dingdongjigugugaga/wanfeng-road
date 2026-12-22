@@ -1870,6 +1870,12 @@ function updateAuto(dt, t) {
 
 function update(dt) {
   const t = state.elapsed;
+  // 坐在临河长椅上（bench-0..9）时把近景石栏杆整段隐去，视线直接落在河面上；
+  // 起身、换座、传送或回标题时 state.seat 清空，栏杆立即恢复（栈桥长椅 pier-bench 不受影响）。
+  if (world && world.railingGroup) {
+    const seatView = !!(state.seat && state.seat.kind === 'bench' && /^bench-\d+$/.test(state.seat.it.id || ''));
+    if (world.railingGroup.visible === seatView) world.railingGroup.visible = !seatView;
+  }
   if (state.mode === 'menu' || state.mode === 'loading') {
     updateAttractCamera(dt, t);
   } else if (state.mode === 'walk') {

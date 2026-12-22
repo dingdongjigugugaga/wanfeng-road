@@ -414,6 +414,7 @@ export function createWorld(scene, renderer, camera) {
     fill,
     ground,
     windU,
+    railingGroup: props.railingGroup,
     colliders,
     snackZ: buildings.snackZ,
     lampLights: props.lampLights,
