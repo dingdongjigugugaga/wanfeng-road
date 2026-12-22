@@ -1204,17 +1204,6 @@ function onKeyDown(e) {
     e.preventDefault?.();
     return;
   }
-  if (e.code === 'KeyT') {
-    const w = weather ? weather.cycle() : null;
-    if (w) {
-      showToast({
-        label: '天气 · ' + w.label,
-        sub: w.auto ? '接下来天色会自己慢慢变化' : '想变回去就再按几下 T，最后回到「自动」',
-      });
-    }
-    e.preventDefault?.();
-    return;
-  }
   if (e.code === 'KeyH') {
     if (state.mode === 'walk' || state.mode === 'auto') {
       state.hudVisible = !state.hudVisible;
@@ -1919,7 +1908,7 @@ async function boot() {
   composer.addPass(new OutputPass());
 
   audio = new Ambience();
-  // 天气系统：雨 / 风 / 雷，接管天色、雾、灯光与部分音效（默认「自动」模式）
+  // 天气系统：雨 / 风 / 雷，全程随机演变（雨天居多、风不停），接管天色、雾、灯光与部分音效
   weather = createWeather(scene, {
     sky: world.sky,
     water: world.water,

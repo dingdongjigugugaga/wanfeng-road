@@ -2,38 +2,41 @@ import * as THREE from 'three';
 
 /**
  * 晚风路的天气系统：晴 / 微风 / 细雨 / 大雨 / 暴雨。
- * - 雨丝：围绕相机的 LineSegments，按雨强调整可见数量，随风倾斜；
+ * - 完全随机、无需手动：按加权转移矩阵在几种天气间慢慢切换，雨天（细雨 / 大雨 / 暴雨）
+ *   占长期时长大头（约八成），并且每种天气都带风；
+ * - 雨丝：围绕相机的 LineSegments，按雨强调整可见数量，随风倾斜（风向缓慢摆动、阵风起伏）；
  * - 水花：地面上随机绽放的圆环 Points，贴着地面高度；
  * - 天色：给天空着色器注入 uDim（压暗去饱和）与 uCover（云量），雾变浓变灰，
  *   太阳 / 半球光变暗，PMREM 环境光同步减弱；
- * - 风：全局 uWind uniform 让树叶 / 芦苇 / 灯笼摆得更凶（main/props/wilds 共享）；
- * - 声音：audio.setWeather() 平滑推雨声与风声，暴雨时 audio.thunder() 打雷，
+ * - 风：全局 uWind uniform 让树叶 / 芦苇 / 灯笼摆得更凶（main/props/wilds 共享），
+ *   阵风让摆幅、雨丝斜度和风声一起一阵一阵地起伏；
+ * - 声音：audio.setWeather() 平滑推雨声、风声与阵风呼啸，暴雨时 audio.thunder() 打雷，
  *   伴随 gradePass.uFlash 闪电亮帧。
- * - 默认「自动」模式：天色自己慢慢变化（晴 → 微风 → 细雨 → …），按 T 可手动切换。
+ * - 室内：走进小店 / 摩天轮吊舱时把雨声变闷，店内的雨丝与水花按室内体积裁掉。
  */
 
 const MODES = {
-  clear: { label: '晴', rain: 0, wind: 0.18, cloud: 0.05, dim: 0 },
-  breeze: { label: '微风', rain: 0, wind: 0.55, cloud: 0.3, dim: 0.1 },
-  drizzle: { label: '细雨', rain: 0.32, wind: 0.34, cloud: 0.62, dim: 0.42 },
-  rain: { label: '大雨', rain: 0.72, wind: 0.55, cloud: 0.85, dim: 0.62 },
-  storm: { label: '暴雨', rain: 1, wind: 0.88, cloud: 1, dim: 0.8 },
+  clear: { label: '晴', rain: 0, wind: 0.32, cloud: 0.05, dim: 0, dur: [60, 95] },
+  breeze: { label: '微风', rain: 0, wind: 0.68, cloud: 0.3, dim: 0.1, dur: [65, 100] },
+  drizzle: { label: '细雨', rain: 0.34, wind: 0.62, cloud: 0.64, dim: 0.44, dur: [95, 140] },
+  rain: { label: '大雨', rain: 0.74, wind: 0.86, cloud: 0.88, dim: 0.64, dur: [100, 150] },
+  storm: { label: '暴雨', rain: 1, wind: 1.08, cloud: 1, dim: 0.82, dur: [65, 95] },
 };
 
-const ORDER = ['clear', 'breeze', 'drizzle', 'rain', 'storm'];
-const CYCLE = ['auto', ...ORDER];
-
-// 自动模式的转移权重：多数时候晴 / 微风，暴雨比较少见，且暴雨之后总会缓下来
+// 随机天气的转移权重：雨天（细雨 / 大雨 / 暴雨）是常态，晴 / 微风只是偶尔歇一歇
+// （配合各天气的停留时间，长期约 79% 的时间在下雨）
 const AUTO_NEXT = {
-  clear: [['breeze', 0.44], ['drizzle', 0.26], ['clear', 0.3]],
-  breeze: [['clear', 0.36], ['drizzle', 0.3], ['rain', 0.2], ['breeze', 0.14]],
-  drizzle: [['rain', 0.3], ['clear', 0.26], ['breeze', 0.22], ['drizzle', 0.22]],
-  rain: [['drizzle', 0.38], ['storm', 0.24], ['breeze', 0.2], ['rain', 0.18]],
-  storm: [['rain', 0.5], ['drizzle', 0.34], ['storm', 0.16]],
+  clear: [['clear', 0.22], ['breeze', 0.32], ['drizzle', 0.32], ['rain', 0.14]],
+  breeze: [['clear', 0.2], ['breeze', 0.24], ['drizzle', 0.36], ['rain', 0.18], ['storm', 0.02]],
+  drizzle: [['clear', 0.12], ['breeze', 0.16], ['drizzle', 0.34], ['rain', 0.3], ['storm', 0.08]],
+  rain: [['clear', 0.04], ['breeze', 0.1], ['drizzle', 0.36], ['rain', 0.34], ['storm', 0.16]],
+  storm: [['clear', 0.02], ['breeze', 0.05], ['drizzle', 0.38], ['rain', 0.4], ['storm', 0.15]],
 };
+// 刚打开游戏时直接从雨里开始（细雨居多，偶尔大雨 / 暴雨），不用等也不用按任何键
+const START_MODES = [['drizzle', 0.55], ['rain', 0.35], ['storm', 0.1]];
 
 const RAIN_FOG_COLOR = new THREE.Color('#4c4c62');
-const SLANT_DIR = new THREE.Vector2(-0.62, 0.4); // 雨的倾斜方向（风向）
+const SLANT_ANGLE = Math.atan2(0.4, -0.62); // 雨的基准倾斜方向（风从西北来）
 
 const DROPS = 2400;
 const DROP_HEIGHT = 21;
@@ -50,6 +53,30 @@ function pickWeighted(pairs) {
   }
   return pairs[0][0];
 }
+
+/** 由转移矩阵和平均停留时间算出长期下雨的时间占比（给调试 / 验收用，约 0.79）。 */
+function computeRainShare() {
+  const keys = Object.keys(MODES);
+  const v = Object.fromEntries(keys.map((k) => [k, 1 / keys.length]));
+  for (let it = 0; it < 600; it++) {
+    const nv = Object.fromEntries(keys.map((k) => [k, 0]));
+    for (const i of keys) {
+      for (const [j, w] of AUTO_NEXT[i] || []) nv[j] += v[i] * w;
+    }
+    for (const k of keys) v[k] = nv[k];
+  }
+  let total = 0;
+  let rain = 0;
+  for (const k of keys) {
+    const [a, b] = MODES[k].dur;
+    const stay = ((a + b) / 2) * v[k];
+    total += stay;
+    if (MODES[k].rain > 0) rain += stay;
+  }
+  return total > 0 ? rain / total : 0;
+}
+
+const RAIN_SHARE = computeRainShare();
 
 /* ------------------------------------------------------------------ */
 /* 雨丝                                                                */
@@ -295,23 +322,34 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
 
   const cur = { rain: 0, wind: MODES.clear.wind, cloud: MODES.clear.cloud, dim: 0 };
   let indoor = 0; // 室内程度 0..1：走进小店 / 摩天轮吊舱时把雨声变闷、吊舱里收起雨丝
+  let gust = 1; // 阵风系数：0.7~1.4 左右，让风一阵一阵地呼吸
+  let windNow = MODES.drizzle.wind; // 基础风强 × 阵风（驱动雨丝斜度与摆幅）
+  const gustPh = [0, 1, 2, 3, 4].map(() => Math.random() * Math.PI * 2);
   const lastCam = { x: 0, z: 0 }; // 给调试用的相机平面位置（水花世界坐标 = 偏移 + 相机）
   const state = {
     auto: true,
-    modeKey: 'clear',
-    nextSwitch: 90 + Math.random() * 60,
+    modeKey: 'drizzle',
+    nextSwitch: 0,
     nextThunder: 26 + Math.random() * 18,
     flash: 0,
   };
 
+  function nextDuration(key) {
+    const [a, b] = (MODES[key] || MODES.clear).dur;
+    return a + Math.random() * (b - a);
+  }
+
   function applyMode(key) {
-    state.modeKey = key;
-    state.nextSwitch = 70 + Math.random() * 70;
+    state.modeKey = MODES[key] ? key : 'clear';
+    state.nextSwitch = nextDuration(state.modeKey);
     // 进入强降雨时，第一声雷别让人等太久
-    if ((MODES[key] || MODES.clear).rain > 0.5) {
+    if ((MODES[state.modeKey] || MODES.clear).rain > 0.5) {
       state.nextThunder = Math.min(state.nextThunder, 4 + Math.random() * 5);
     }
   }
+
+  // 开场就落在雨里（不用手动切换，之后按转移权重随机走）
+  applyMode(pickWeighted(START_MODES));
 
   function setMode(mode) {
     if (mode === 'auto') {
@@ -321,13 +359,6 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
       state.auto = false;
       applyMode(mode);
     }
-  }
-
-  function cycle() {
-    const at = CYCLE.indexOf(state.auto ? 'auto' : state.modeKey);
-    const next = CYCLE[(at + 1) % CYCLE.length];
-    setMode(next);
-    return { mode: next, label: MODES[state.modeKey].label, auto: state.auto };
   }
 
   function update(dt, t, camPos) {
@@ -364,8 +395,11 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
       camPos.y < indoorBox.yMax;
     const open = 1 - (inShopBox ? 0 : indoor);
 
-    // —— 风：树叶 / 芦苇 / 灯笼的共享摆幅 ——
-    wind.value = 1 + (w - MODES.clear.wind) * 1.25;
+    // —— 风：阵风一阵一阵地起伏（树叶 / 芦苇 / 灯笼摆幅、雨丝斜度、风声一起跟着动）——
+    const gRaw = Math.sin(t * 0.37 + gustPh[0]) * 0.5 + Math.sin(t * 0.83 + gustPh[1]) * 0.3 + Math.sin(t * 1.91 + gustPh[2]) * 0.2;
+    gust = 1 + gRaw * (0.08 + w * 0.26);
+    windNow = w * gust;
+    wind.value = Math.min(2.35, 0.8 + windNow * 1.05);
 
     // —— 天空：云量 + 压暗去饱和 ——
     if (sky && sky.material && sky.material.uniforms.uDim) {
@@ -401,7 +435,10 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
       const du = drops.material.uniforms;
       du.uTime.value = t;
       du.uBase.value.set(camPos.x, camPos.y - 1.55, camPos.z);
-      du.uSlant.value.set(SLANT_DIR.x * w * 0.5, SLANT_DIR.y * w * 0.5);
+      // 风向慢慢摆、斜度跟着阵风变，雨丝一阵斜一阵直
+      const windAng = SLANT_ANGLE + Math.sin(t * 0.061 + gustPh[3]) * 0.24 + Math.sin(t * 0.17 + gustPh[4]) * 0.11;
+      const slant = windNow * 0.46;
+      du.uSlant.value.set(Math.cos(windAng) * slant, Math.sin(windAng) * slant);
       du.uOpacity.value = (0.12 + r * 0.24) * open;
       const shown = Math.round(DROPS * (0.22 + 0.78 * rOut));
       drops.geometry.setDrawRange(0, shown * 2);
@@ -437,8 +474,8 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     }
     state.flash = Math.max(0, state.flash - dt * 2.6);
 
-    // —— 声音（室内雨声变闷变小）——
-    if (audio && audio.setWeather) audio.setWeather(r, w, indoor);
+    // —— 声音（室内雨声变闷变小；阵风让风声一阵一阵地起）——
+    if (audio && audio.setWeather) audio.setWeather(r, w, indoor, gust);
   }
 
   /** 调试：当前这一帧有多少雨滴 / 水花落在室内体积里（这些会被 shader 裁掉、不画）。 */
@@ -484,15 +521,19 @@ export function createWeather(scene, { sky, water, sun, hemi, fill, groundY, aud
     flash: () => state.flash,
     label: () => (MODES[state.modeKey] || MODES.clear).label,
     setMode,
-    cycle,
     rainInBox,
     info(debug = false) {
       const dr = drops.geometry.drawRange;
       const o = {
         mode: state.auto ? 'auto' : state.modeKey,
         label: (MODES[state.modeKey] || MODES.clear).label,
+        auto: state.auto,
         rain: Math.round(cur.rain * 1000) / 1000,
         wind: Math.round(cur.wind * 1000) / 1000,
+        gust: Math.round(gust * 1000) / 1000,
+        windNow: Math.round(windNow * 1000) / 1000,
+        rainShare: Math.round(RAIN_SHARE * 1000) / 1000,
+        nextSwitch: Math.round(state.nextSwitch),
         flash: Math.round(state.flash * 1000) / 1000,
         drops: drops.visible ? Math.round((dr.count || 0) / 2) : 0,
         splashes: splashes.points.visible ? SPLASHES : 0,

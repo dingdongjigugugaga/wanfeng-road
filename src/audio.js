@@ -42,6 +42,10 @@ export class Ambience {
     this._rainPatFilter = null;
     this.windLevel = 0;
     this.windTarget = 0;
+    this.gustLevel = 1; // 阵风系数：让风声一阵一阵地起伏
+    this.gustTarget = 1;
+    this._windHowlGain = null;
+    this._windHowlFilter = null;
     this.nextThunder = 0;
     // 夜色：夜间静化 / 夜枭 / 摇橹水声，setNight() 驱动
     this.nightLevel = 0;
@@ -185,6 +189,21 @@ export class Ambience {
     breezeSrc.connect(breezeFilter).connect(breezeGain).connect(this.master);
     breezeSrc.start();
     this._lfo(0.09, 0.012, breezeGain.gain, 0.02);
+
+    // gusty wind howl: a narrow band of noise that rises and falls with gusts
+    const howlSrc = ctx.createBufferSource();
+    howlSrc.buffer = buf;
+    howlSrc.loop = true;
+    const howlFilter = ctx.createBiquadFilter();
+    howlFilter.type = 'bandpass';
+    howlFilter.frequency.value = 520;
+    howlFilter.Q.value = 1.3;
+    const howlGain = ctx.createGain();
+    howlGain.gain.value = 0;
+    howlSrc.connect(howlFilter).connect(howlGain).connect(this.master);
+    howlSrc.start();
+    this._windHowlFilter = howlFilter;
+    this._windHowlGain = howlGain;
 
     // --- river lapping ---
     const riverSrc = ctx.createBufferSource();
@@ -481,20 +500,31 @@ export class Ambience {
     // weather: ease rain / wind gains toward their targets
     this.rainLevel += (this.rainTarget - this.rainLevel) * 0.02;
     this.windLevel += (this.windTarget - this.windLevel) * 0.02;
+    this.gustLevel += (this.gustTarget - this.gustLevel) * 0.035;
     this.indoorLevel += (this.indoorTarget - this.indoorLevel) * 0.02;
     const ind = this.indoorLevel;
+    const gust = this.gustLevel;
+    const gustMul = 0.72 + Math.max(0, gust) * 0.28; // 阵风让风声底噪一起一伏
     if (this.rainGain) {
-      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.34 * (1 - ind * 0.34), now, 0.4);
+      this.rainGain.gain.setTargetAtTime(this.rainLevel * 0.35 * (1 - ind * 0.34), now, 0.4);
     }
     if (this._rainPatFilter) {
       // 屋里：清脆的雨点声闷成一层的屋顶鼓点
       this._rainPatFilter.frequency.setTargetAtTime(2600 - ind * 1750, now, 0.5);
     }
     if (this.windGain && this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9) * (1 - ind * 0.5), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - ind * 0.5), now, 0.6);
     }
     if (this._breezeGain && this._breezeBase !== undefined) {
-      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 2.6) * (1 - ind * 0.5), now, 0.6);
+      this._breezeGain.gain.setTargetAtTime(this._breezeBase * (0.9 + this.windLevel * 3.0) * gustMul * (1 - ind * 0.5), now, 0.6);
+    }
+    if (this._windHowlGain && this._windHowlFilter) {
+      // 阵风呼啸：风越大、阵风越猛，中频风啸越明显；屋里闷掉一半
+      const wl = this.windLevel;
+      const g = Math.max(0, gust - 0.82);
+      const indoor = 1 - ind * 0.55;
+      this._windHowlGain.gain.setTargetAtTime((0.003 + wl * wl * 0.075 * (0.3 + g * 1.8)) * indoor, now, 0.55);
+      this._windHowlFilter.frequency.setTargetAtTime(360 + wl * 300 + g * 500, now, 0.7);
     }
     // 夜色：人声铺底与风铃退后半步，河水声更清、风更低——安静带一点孤独
     this.nightLevel += (this.nightTarget - this.nightLevel) * 0.015;
@@ -509,7 +539,7 @@ export class Ambience {
       this.riverGain.gain.setTargetAtTime(this._riverBase * (1 + nl * 0.35), now, 1.2);
     }
     if (this._windBase !== undefined) {
-      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 1.9) * (1 - nl * 0.22) * (1 - ind * 0.5), now, 0.6);
+      this.windGain.gain.setTargetAtTime(this._windBase * (0.9 + this.windLevel * 2.1) * gustMul * (1 - nl * 0.22) * (1 - ind * 0.5), now, 0.6);
     }
     // 夜枭：深夜偶尔一声远远的「呜——呜」
     if (nl > 0.45 && now > this.nextOwlTime) {
@@ -620,12 +650,14 @@ export class Ambience {
 
   /**
    * 天气音效：由 weather.js 每帧调用。
-   * rain 0..1 控制雨床，wind 0..1 抬高风与穿树叶的沙沙声，indoor 0..1 让屋里雨声变闷变小。
+   * rain 0..1 控制雨床，wind 0..1 抬高风与穿树叶的沙沙声，
+   * indoor 0..1 让屋里雨声变闷变小，gust 0.7~1.4 是阵风系数（让风声一阵一阵地起）。
    */
-  setWeather(rain, wind, indoor = 0) {
+  setWeather(rain, wind, indoor = 0, gust = 1) {
     this.rainTarget = rain;
     this.windTarget = wind;
     this.indoorTarget = indoor;
+    this.gustTarget = gust;
   }
 
   /** 远处滚过的雷：低频隆隆 + 一点房闪，strength 0..1。 */

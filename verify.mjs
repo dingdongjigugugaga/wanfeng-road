@@ -378,11 +378,13 @@ async function desktopSuite(browser) {
   const perfPond = await page.evaluate(() => ({ fps: window.__WANFENG__.fps, info: window.__WANFENG__.renderInfo }));
   check('镜水塘野甸视角帧率 ≥ 40 fps', perfPond.fps >= 40, `${perfPond.fps} fps, calls=${perfPond.info.calls}, tris=${perfPond.info.triangles}`);
 
-  // ---- 天气系统：晴 / 雨 / 风速 / 雷电 / T 键循环 ----
+  // ---- 天气系统：随机演变（雨天居多）、风与阵风、暴雨 / 雷电、室内避雨 ----
   const w0 = await page.evaluate(() => window.__WANFENG__.weather);
-  check('天气系统就位（自动模式、晴、无雨）', w0 && w0.mode === 'auto' && w0.label === '晴' && w0.rain === 0, JSON.stringify(w0));
+  check('天气随机演变（自动、雨天长期占比 ≥ 65%、始终有风）',
+    w0 && w0.mode === 'auto' && w0.auto === true && w0.rainShare >= 0.65 && w0.wind >= 0.25 && w0.windNow > 0,
+    JSON.stringify(w0));
   const chipLabel = await page.evaluate(() => document.getElementById('weather-label').textContent);
-  check('HUD 天气芯片显示晴', chipLabel === '晴', chipLabel);
+  check('HUD 天气芯片显示当前天气', chipLabel === w0.label, `${chipLabel} / ${w0.label}`);
 
   await page.evaluate(() => window.__WANFENG__.setWeather('storm'));
   await page.waitForFunction(() => window.__WANFENG__.weather.rain > 0.8, null, { timeout: 15000 });
@@ -391,6 +393,17 @@ async function desktopSuite(browser) {
   check('暴雨：雨强拉满、雨丝与地面水花出现、不拖帧',
     wStorm.w.rain > 0.8 && wStorm.w.drops > 800 && wStorm.w.splashes > 0 && wStorm.fps >= 40,
     `rain=${wStorm.w.rain} drops=${wStorm.w.drops} splashes=${wStorm.w.splashes} ${wStorm.fps} fps, tris=${wStorm.info.triangles}`);
+  // 风：暴雨时风强拉高，阵风让 windNow 随时间起伏
+  const gustSamples = [wStorm.w.gust];
+  for (let i = 0; i < 4; i++) {
+    await sleep(450);
+    gustSamples.push(await page.evaluate(() => window.__WANFENG__.weather.gust));
+  }
+  const gustRange = Math.max(...gustSamples) - Math.min(...gustSamples);
+  const wWind = await page.evaluate(() => window.__WANFENG__.weather);
+  check('有风：暴雨时风强够大、阵风一阵一阵地起伏',
+    wWind.wind > 0.85 && wWind.windNow > 0.8 && gustRange > 0.015,
+    `wind=${wWind.wind} windNow=${wWind.windNow} gust=${gustSamples.join(' → ')} range=${gustRange.toFixed(3)}`);
   // 室内避雨：走进星河杂货铺，雨声变闷、店内的雨滴 / 水花被室内体积裁掉（门外 / 窗外仍有雨）
   await page.evaluate(() => window.__WANFENG__.teleport(-15.5, -155.5, Math.PI / 2, 0.02));
   const inShop = await page.waitForFunction(
@@ -407,19 +420,20 @@ async function desktopSuite(browser) {
   const gotFlash = await page.waitForFunction(() => window.__WANFENG__.weather.flash > 0, null, { timeout: 30000 }).then(() => true).catch(() => false);
   check('暴雨有雷：10~30 秒内出现闪电亮帧', gotFlash);
 
-  const tSeq = [];
-  for (let i = 0; i < 7; i++) {
-    await page.keyboard.press('KeyT');
-    await sleep(330);
-    tSeq.push(await page.evaluate(() => window.__WANFENG__.weather.mode));
-  }
-  check('T 键循环天气：暴雨后回到自动，且能切到指定天气',
-    tSeq[0] === 'auto' && tSeq.includes('clear') && tSeq.includes('drizzle') && tSeq.includes('breeze'),
-    tSeq.join(' → '));
-
-  // 复原成晴朗再收尾，别影响后续用例观感
+  // 天气全自动：没有手动切换，按 T 不改变天气，天色只按自己的节奏随机走
   await page.evaluate(() => window.__WANFENG__.setWeather('auto'));
-  await sleep(400);
+  await sleep(500);
+  const beforeT = await page.evaluate(() => { const w = window.__WANFENG__.weather; return { mode: w.mode, label: w.label }; });
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('KeyT');
+    await sleep(180);
+  }
+  const afterT = await page.evaluate(() => { const w = window.__WANFENG__.weather; return { mode: w.mode, label: w.label }; });
+  check('没有手动换天气：按 T 不改变天气，天色自己随机走',
+    beforeT.mode === 'auto' && afterT.mode === 'auto' && afterT.label === beforeT.label && afterT.label !== '',
+    `${beforeT.label} → ${afterT.label}`);
+
+  await sleep(200);
 
   // ---- 夜空与流星雨：深夜银河 / 流星 / 许愿 / 渔火 / Y 键 ----
   const n0 = await page.evaluate(() => window.__WANFENG__.night);
