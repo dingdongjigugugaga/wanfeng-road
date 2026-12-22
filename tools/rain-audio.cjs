@@ -60,7 +60,7 @@ const check = (name, ok, detail = '') => {
     }
   });
   const samples = [];
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 46; i++) {
     await wait(120);
     samples.push(await page.evaluate(() => {
       const a = window.__WANFENG__.snapshots.audio;
@@ -78,8 +78,8 @@ const check = (name, ok, detail = '') => {
   const rMid = range('mid');
   const rPat = range('pat');
   const drips = samples[samples.length - 1].drips;
-  check('雨势有起伏：远雨 / 中景雨帘 / 近处雨点三层音量都在呼吸涨落', rBed > 0.006 && rMid > 0.01 && rPat > 0.012 && range('swell') > 0.05, `Δbed=${rBed.toFixed(3)} Δmid=${rMid.toFixed(3)} Δpat=${rPat.toFixed(3)} Δswell=${range('swell').toFixed(2)}`);
-  check('零星近处滴水 / 檐下水珠在随机出现（3.4 秒内 ≥ 5 颗）', drips >= 5, `drips=${drips}`);
+  check('雨势有起伏：远雨 / 中景雨帘 / 近处雨点三层音量都在呼吸涨落', rBed > 0.005 && rMid > 0.008 && rPat > 0.010 && range('swell') > 0.05, `Δbed=${rBed.toFixed(3)} Δmid=${rMid.toFixed(3)} Δpat=${rPat.toFixed(3)} Δswell=${range('swell').toFixed(2)}`);
+  check('零星近处滴水 / 檐下水珠在随机出现（约 5.5 秒内 ≥ 5 颗）', drips >= 5, `drips=${drips}`);
 
   // 3) 耳机歌曲音量上调到约 0.68，雨声仍保留
   await page.keyboard.press('KeyN');

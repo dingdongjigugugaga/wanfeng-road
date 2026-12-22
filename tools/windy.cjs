@@ -96,9 +96,10 @@ const within = (r, vw, vh) => !!r && r.l >= -1 && r.t >= -1 && r.r <= vw + 1 && 
   check('点按钮进入风谷：body.valley-on、标题隐藏、HUD 隐藏、字幕 UI 显示',
     s.v.on === true && s.body.includes('valley-on') && s.menuHidden && s.hudHidden && s.uiClass.includes('show') && s.uiHiddenAttr === 'false',
     `mode=${s.mode} from=${s.v.from} ui="${s.uiClass}"`);
-  check('风谷是独立六层场景：草海 ≥ 6 万株、球簇树 ≥ 150、球团积雨云 ≥ 200、雪峰就位',
-    s.v.grass >= 60000 && s.v.trees >= 150 && s.v.cloudPuffs >= 200 && s.v.snowPeak === true && s.v.chapters === 6 && Math.round(s.v.loop) === 100,
-    `grass=${s.v.grass} trees=${s.v.trees} clouds=${s.v.cloudPuffs} loop=${s.v.loop}s`);
+  check('风谷是独立的六层精细化场景：草海 ≥ 12 万株、草穗 ≥ 4000、野花 ≥ 8000、树 ≥ 200、灌木 ≥ 80、针叶林带 ≥ 1500、积雨云 ≥ 400 团、雪峰就位',
+    s.v.grass >= 120000 && s.v.tallGrass >= 4000 && s.v.flowers >= 8000 && s.v.trees >= 200 && s.v.bushes >= 80 &&
+    s.v.forest >= 1500 && s.v.cloudPuffs >= 400 && s.v.snowPeak === true && s.v.mountains === true && s.v.chapters === 6 && Math.round(s.v.loop) === 100,
+    `grass=${s.v.grass} tall=${s.v.tallGrass} flowers=${s.v.flowers} trees=${s.v.trees} bushes=${s.v.bushes} forest=${s.v.forest} clouds=${s.v.cloudPuffs} loop=${s.v.loop}s`);
   check('开场标题卡先出现（去有风的地方 · WINDY VALLEY）',
     s.titleClass.includes('show') && s.v.chapter === 0,
     `title="${s.titleClass}" chapter=${s.v.chapter}`);

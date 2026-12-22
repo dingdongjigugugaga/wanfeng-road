@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { canvasTexture, makeRng, clamp, lerp, smoothstep } from './utils.js';
 import { LAYOUT, SNACK_HOUSE, DESSERT_HOUSE } from './layout.js';
-import { makeShopfront } from './textures.js';
+import { buildRainNightDetail, makeWanfengShopfront } from './rainNightDetail.js';
 
 /**
  * 雨夜模式（WANFENG 24H）：
@@ -13,7 +13,7 @@ import { makeShopfront } from './textures.js';
  */
 export const RAIN_NIGHT_START = { x: -8.5, z: 13.4, yaw: 0.02, pitch: 0.055 };
 
-const SIGN = { x: -9.28, y: 3.86, z: 8.1, w: 1.72, h: 1.3, t: 0.16 };
+const SIGN = { x: -8.72, y: 3.72, z: 8.1, w: 1.56, h: 1.22, t: 0.16 };
 const SHOP_Z = 8.1;
 const SHOP_W = 5.4;
 const SHOP_H = 2.56;
@@ -377,7 +377,7 @@ export function createRainNight(scene, renderer, camera, world) {
   group.add(signLight);
 
   // 灯箱下的夜宵小店橱窗（makeShopfront 程序化贴图）
-  const shopTex = makeShopfront(131, { title: '热饮 · 关东煮 · 雨夜的灯' });
+  const shopTex = makeWanfengShopfront();
   const shopMat = new THREE.MeshStandardMaterial({
     map: shopTex,
     emissiveMap: shopTex,
@@ -404,21 +404,36 @@ export function createRainNight(scene, renderer, camera, world) {
   const shopLight = new THREE.PointLight('#ffb168', 0, 8, 2);
   shopLight.position.set(LAYOUT.housesX + 1.5, 2.2, SHOP_Z + 0.6);
   landmark.add(shopLight);
-  // 起点旁的深色木格挡墙：把近处刺眼的底层亮窗遮住，左侧只留一面湿黑的墙（就像参考片里的左侧围挡）
-  const fenceMat = new THREE.MeshStandardMaterial({ color: '#0b0e15', roughness: 0.52, metalness: 0.12, envMapIntensity: 0.6 });
-  const fenceTrim = new THREE.MeshStandardMaterial({ color: '#111722', roughness: 0.46, metalness: 0.25 });
-  const FZ0 = 10.96, FZ1 = 14.75;
-  addBox(landmark, 0.09, 2.42, FZ1 - FZ0, LAYOUT.housesX + 0.15, 0.13 + 1.21, (FZ0 + FZ1) / 2, fenceMat);
-  addBox(landmark, 0.16, 0.1, FZ1 - FZ0 + 0.1, LAYOUT.housesX + 0.17, 2.6, (FZ0 + FZ1) / 2, fenceTrim);
-  addBox(landmark, 0.14, 0.44, FZ1 - FZ0, LAYOUT.housesX + 0.16, 0.35, (FZ0 + FZ1) / 2, new THREE.MeshStandardMaterial({ color: '#0e1016', roughness: 0.72 }));
-  for (let i = 0; i <= 7; i++) {
-    const pz = FZ0 + 0.06 + (i * (FZ1 - FZ0 - 0.12)) / 7;
-    addBox(landmark, 0.05, 2.44, 0.075, LAYOUT.housesX + 0.205, 0.13 + 1.22, pz, fenceTrim, false);
+  // 起点旁的木格栅屏风：竖条之间透出暖光，像一间已经打烊的小铺，比一整块黑板更有层次
+  const FZ0 = 10.96, FZ1 = 14.75, FZMID = (FZ0 + FZ1) / 2, FLEN = FZ1 - FZ0;
+  const fenceMat = new THREE.MeshStandardMaterial({ color: '#1a1f28', roughness: 0.6, metalness: 0.2, envMapIntensity: 0.6 });
+  const fenceTrim = new THREE.MeshStandardMaterial({ color: '#262d38', roughness: 0.5, metalness: 0.3 });
+  const fenceWarmMat = new THREE.MeshStandardMaterial({ color: '#3a2418', roughness: 0.9, emissive: '#ff9a50', emissiveIntensity: 0.04 });
+  addBox(landmark, 0.06, 2.12, FLEN, LAYOUT.housesX + 0.02, 0.16 + 1.08, FZMID, fenceWarmMat, false);
+  addBox(landmark, 0.26, 0.42, FLEN + 0.08, LAYOUT.housesX + 0.16, 0.16 + 0.21, FZMID, new THREE.MeshStandardMaterial({ color: '#3a3632', roughness: 0.92 }));
+  addBox(landmark, 0.3, 0.08, FLEN + 0.12, LAYOUT.housesX + 0.16, 0.6, FZMID, fenceTrim);
+  addBox(landmark, 0.22, 0.1, FLEN + 0.1, LAYOUT.housesX + 0.16, 2.34, FZMID, fenceTrim);
+  const slatN = 21;
+  for (let i = 0; i < slatN; i++) {
+    const pz = FZ0 + 0.09 + (i * (FLEN - 0.18)) / (slatN - 1);
+    addBox(landmark, 0.05, 1.66, 0.085, LAYOUT.housesX + 0.19, 1.47, pz, fenceMat, false);
   }
-  for (let i = 0; i < 3; i++) {
-    const rz = FZ0 + 0.36 + i * 1.78;
-    addBox(landmark, 0.035, 0.03, 1.48, LAYOUT.housesX + 0.2, 1.72, rz, fenceTrim, false);
-    addBox(landmark, 0.035, 0.03, 1.48, LAYOUT.housesX + 0.2, 2.16, rz, fenceTrim, false);
+  for (const ry of [1.05, 1.92]) addBox(landmark, 0.035, 0.055, FLEN - 0.08, LAYOUT.housesX + 0.22, ry, FZMID, fenceTrim, false);
+  // 挂在格栅上的小壁灯（雨夜里亮起暖光）
+  const wallLampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.22, 0.16), toneMapped: false, fog: false });
+  addBox(landmark, 0.11, 0.2, 0.13, LAYOUT.housesX + 0.3, 2.03, FZ0 + 0.7, wallLampMat, false);
+  addBox(landmark, 0.2, 0.05, 0.22, LAYOUT.housesX + 0.31, 2.2, FZ0 + 0.7, signMetal, false);
+  addBox(landmark, 0.19, 0.035, 0.21, LAYOUT.housesX + 0.31, 1.92, FZ0 + 0.7, signMetal, false);
+  addBox(landmark, 0.2, 0.035, 0.035, LAYOUT.housesX + 0.31, 2.03, FZ0 + 0.7, signMetal, false);
+  // 半遮的常春藤
+  const ivyMat = new THREE.MeshStandardMaterial({ color: '#2e5c42', roughness: 0.9, emissive: '#0e2016', emissiveIntensity: 0.3 });
+  for (let i = 0; i < 20; i++) {
+    const iz = FZ1 - 0.15 - (i % 7) * 0.15 - (i > 13 ? 0.62 : 0);
+    const iy = 2.24 - Math.floor(i / 7) * 0.38 - (i % 3) * 0.09;
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.09 + (i % 3) * 0.025, 7, 5), ivyMat);
+    leaf.scale.set(0.45, 0.8, 1.25);
+    leaf.position.set(LAYOUT.housesX + 0.255, iy, iz);
+    landmark.add(leaf);
   }
   // 小挂牌（晚风商店 · 24H）
   const bladeTex = canvasTexture(
@@ -596,6 +611,8 @@ export function createRainNight(scene, renderer, camera, world) {
   addGlowSprite('#8fe9df', LAYOUT.housesX + 0.45, 3.95, dessertZ + 0.4, 4.8, 2.0, 0.2);
   // 自动售货机冷白光晕（老街）
   addGlowSprite('#bfe9ff', -8.55, 1.55, -26.6, 1.8, 2.4, 0.22);
+  // 起点木格栅壁灯的暖光
+  addGlowSprite('#ffb066', LAYOUT.housesX + 0.33, 2.05, FZ0 + 0.7, 1.5, 1.5, 0.22);
   // 路灯光晕落在湿路上的长条倒影（靠近镜头的老街一段）
   const lampRefl = [];
   for (const l of LAYOUT.lamps) {
@@ -773,6 +790,9 @@ export function createRainNight(scene, renderer, camera, world) {
   drops.renderOrder = 8;
   umbrella.add(drops);
 
+  // 三间新夜店门脸 + 纸灯笼 + 花店 / 书局门口小物（rainNightDetail.js）
+  const detail = buildRainNightDetail({ root: group, addGlowSprite, addStreak, streaks, glowTex });
+
   /* ================================================================== */
   /* 5) update                                                          */
   /* ================================================================== */
@@ -844,7 +864,9 @@ export function createRainNight(scene, renderer, camera, world) {
     signGlowMat.opacity = rn * 0.3 * (0.92 + 0.08 * Math.sin(t * 1.7));
     signLight.intensity = 1.4 * rn;
     shopLight.intensity = 1.7 * rn;
-    shopMat.emissiveIntensity = lerp(0.36, 0.5, rn);
+    shopMat.emissiveIntensity = lerp(0.3, 0.86, rn) * (0.985 + 0.015 * Math.sin(t * 2.1));
+    fenceWarmMat.emissiveIntensity = lerp(0.03, 0.4, rn);
+    wallLampMat.color.setRGB(lerp(0.16, 1.42, rn), lerp(0.14, 0.74, rn), lerp(0.12, 0.34, rn));
     bladeMat.emissiveIntensity = lerp(0.5, 0.8, rn);
 
     for (const g of nightGlows) {
@@ -852,6 +874,7 @@ export function createRainNight(scene, renderer, camera, world) {
         g.mat.opacity = g.base * rn * (0.9 + 0.1 * Math.sin(t * 2.1 + g.mat.id * 0.7));
       }
     }
+    detail.update(dt, t, rn);
     // 路面反光条随水面碎光轻微呼吸
     for (let i = 0; i < streaks.length; i++) {
       const st = streaks[i];
@@ -935,6 +958,7 @@ export function createRainNight(scene, renderer, camera, world) {
       umbrella: umbrella.visible,
       umbrellaK: Math.round(umbK * 100) / 100,
       start: RAIN_NIGHT_START,
+      detail: detail.info(),
     };
   }
 
