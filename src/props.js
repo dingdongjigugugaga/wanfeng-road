@@ -1816,8 +1816,9 @@ export function createProps(scene, assets, timeU) {
       z: b.z,
       r: 2.1,
       label: '坐下赏河 · 听雨',
-      // 坐姿镜头稍微前倾并抬高一点：视线越过石栏杆顶，整条江面与对岸灯火都收进眼里
-      seat: { x: b.x + 0.16, z: b.z, yaw: -Math.PI / 2, pitch: -0.13, camY: Y0 + 1.47 },
+      // 坐姿镜头前移并抬高、视线略微下压：石栏杆顶落到画面下方约四分之一处，
+      // 视线整个越过栏杆，江面、对岸灯火和近岸莲花都无遮挡（再按 F 起身仍在椅边步道上）。
+      seat: { x: b.x + 0.24, z: b.z, yaw: -Math.PI / 2, pitch: -0.16, camY: Y0 + 1.57 },
       stand: { x: b.x - 0.95, z: b.z, yaw: -Math.PI / 2 },
     });
   });

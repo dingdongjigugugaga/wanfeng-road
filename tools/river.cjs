@@ -84,7 +84,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await wait(900);
   const seated = await page.evaluate(() => ({ seat: window.__WANFENG__.seat, prompt: window.__WANFENG__.prompt, player: window.__WANFENG__.player, journal: window.__WANFENG__.journal }));
   check('按 F 在新听雨座坐下（记账「在长椅坐下歇脚」）', seated.seat && seated.seat.kind === 'bench' && seated.seat.id === 'bench-7' && seated.journal.includes('bench'), JSON.stringify(seated.seat));
-  check('坐姿镜头前倾并抬高：越过石栏杆顶欣赏江面', seated.player.camY >= 1.56 && seated.player.camY <= 1.66 && seated.player.pitch <= -0.1 && seated.player.x >= 8.1, `camY=${seated.player.camY.toFixed(2)} pitch=${seated.player.pitch.toFixed(2)} x=${seated.player.x.toFixed(2)}`);
+  check('坐姿镜头抬高并前移：石栏杆顶落到画面下方，视线整个越过栏杆', seated.player.camY >= 1.66 && seated.player.camY <= 1.76 && seated.player.pitch <= -0.14 && seated.player.x >= 8.2, `camY=${seated.player.camY.toFixed(2)} pitch=${seated.player.pitch.toFixed(2)} x=${seated.player.x.toFixed(2)}`);
   await page.screenshot({ path: path.join(outDir, 'river-1-seated.png') });
   results.shots.push('river-1-seated.png');
   await page.keyboard.press('KeyF');
