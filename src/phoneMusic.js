@@ -75,6 +75,21 @@ export function createPhoneMusic() {
   const IDB_NAME = 'wanfeng-phone-music';
   const IDB_STORE = 'files';
   const IDB_KEY = 'dongjing-butai-re';
+  const PICKED_MARK = 'wanfeng-phone-music-picked'; // localStorage 小标记：本机浏览器里已经选过音频
+  function hasPickedMark() {
+    try {
+      return window.localStorage.getItem(PICKED_MARK) === '1';
+    } catch {
+      return false;
+    }
+  }
+  function setPickedMark() {
+    try {
+      window.localStorage.setItem(PICKED_MARK, '1');
+    } catch {
+      /* 隐私模式禁用 localStorage：下次按 P 再选一次即可 */
+    }
+  }
   function openIDB() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB) {
@@ -99,6 +114,7 @@ export function createPhoneMusic() {
         tx.onerror = () => reject(tx.error);
       });
       db.close();
+      setPickedMark();
     } catch {
       /* 隐私模式禁用了 IndexedDB 也不影响本次播放 */
     }
@@ -199,7 +215,10 @@ export function createPhoneMusic() {
         });
       return;
     }
-    // 公开站点且未部署音频：不发请求（避免 404），先找本机浏览器里记住的音频，否则提示选择
+    // 公开站点且未部署音频：不发请求（避免 404），先找本机浏览器里记住的音频，否则提示选择。
+    // 如果本机浏览器还没选过音频，就借按 P 的这次用户手势直接把文件选择器弹出来（手机同时滑出）；
+    // 选过一次后 localStorage 有标记，以后刷新不再弹选择器，直接从 IndexedDB 载入。
+    if (!hasPickedMark() && pickBtn && fileInput) fileInput.click();
     fallbackToPickedOrMissing();
   }
 
