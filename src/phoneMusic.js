@@ -2,11 +2,11 @@
  * 晚风路 · 雨夜手机 + 耳机听歌
  * ------------------------------------------------------------------
  * 雨夜模式里按 P 掏出手机、戴上耳机听《东京不太热》（封茗囧菌翻唱）：
- *   - 歌曲音频放在 media/music/dongjing-butai-re.m4a（.gitignore 的 media/ 目录，不随公开仓库分发）；
- *   - 本地双击 index.html 游玩时直接播放；线上部署若没有这个文件，手机界面会提示并允许
- *     「从本机选择音频文件」（只读取到浏览器内存里的 object URL，不上传）。
+ *   - 歌曲音频放在 media/music/dongjing-butai-re.m4a，随仓库 / GitHub Pages 一起部署；
+ *   - 本地双击 index.html 与线上页面都直接播放；若音频临时加载失败（或日后被移除），手机界面会提示
+ *     并回退到「从本机选择音频文件」（只读进浏览器内存 / IndexedDB，不上传）。
  *   - 歌曲走独立的 HTMLAudioElement，由 Weather/Ambience 之外单独淡入淡出；雨声不会被关掉，
- *     只把风声 / 铺底 / 鸟鸣等压低一点，让雨声托着音乐。
+ *     只把风声 / 铺底 / 风铃等压低一点，让雨声托着音乐。
  */
 
 export const PHONE_TRACK = {
@@ -15,9 +15,9 @@ export const PHONE_TRACK = {
   sub: 'Bilibili BV1as411D7rn',
   src: 'media/music/dongjing-butai-re.m4a',
   fallbackDuration: 225.2,
-  // 默认 false：这是翻唱作品，音频只放本地 media/（已 gitignore），不随公开仓库 / Pages 分发。
-  // 若日后确认拥有线上分发权、把音频一并部署，把这里改成 true 即可让公开站点直接播放。
-  published: false,
+  // true：音频随仓库 / GitHub Pages 一起部署，线上按 P 直接播放（非商用展示）。
+  // 若日后把音频从公开站点撤下，把这里改回 false 即可让线上回退到「本机选择音频」。
+  published: true,
 };
 
 const BASE_VOL = 0.55; // 歌曲最终音量（音频已归一化到约 -15 LUFS；比雨声略低一点，让雨声托着音乐）

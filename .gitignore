@@ -4,8 +4,12 @@ node_modules/
 # 本地截图 / 录屏 / 验收报告
 shots/
 
-# 大体积媒体素材（README 附件，不部署到 Pages）
-media/
+# 大体积媒体素材（本地自用，不部署到 Pages）
+# 例外：雨夜手机里那首歌随仓库 / Pages 部署（已获作者确认仅非商用展示，版权归原作者 / 演唱者）
+media/*
+!media/music/
+media/music/*
+!media/music/dongjing-butai-re.m4a
 
 # 系统杂项
 Thumbs.db
